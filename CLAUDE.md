@@ -113,7 +113,12 @@ See `.env.example` for the full list. Key vars:
 - **Feature branches**: `feat/...`, `fix/...`, `refactor/...`, `docs/...`
 - **Conventional commits**: `<type>(<scope>): <summary>`. Body: motivation +
   context. End with `Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>`.
-- **No push**: this repo is local-only.
+- **Remote**: as of 2026-10-12 this Quartz tree is a real checkout of
+  `git@github.com:yuhangjiang22/chart-review-platform` (`origin/main`), so work
+  lands here rather than being re-done on the Mac. It was a bare copy before;
+  the line that used to sit here said the repo was local-only. Push only to the
+  fork, never the IU team remote, and ask before each push. Stage explicit
+  paths — `git add -A` would sweep in PHI the ignores happen to cover today.
 - **No skipping hooks**: no `--no-verify`.
 
 ## Common commands
