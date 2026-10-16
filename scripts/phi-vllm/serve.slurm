@@ -77,6 +77,34 @@ if ! apptainer exec --nv --cleanenv $SIF python3 -c "$CUCHK" 2>/dev/null; then
   exit 1
 fi
 
+# --- landed too early? give the GPU back and come back later ---
+# With the successor eligible from job start, a FAST queue (1-2 h on
+# 2026-10-16) made every landing hand over at once: the incumbent drained and
+# exited, the newcomer queued its own successor, and that landed an hour later —
+# a new 2-day job every ~2 h and 2-3 H100s busy serving one endpoint. So: if the
+# chain's current owner is still RUNNING with more than EARLY seconds left,
+# this job re-queues itself for (owner end - EARLY) and exits before loading
+# the model. EARLY defaults to half the walltime (main 24 h, side 12 h) — the
+# window in which a ~1-day queue wait still lands before the owner dies.
+WALL_S=$(( $(date -d "$(squeue -h -j $SLURM_JOB_ID -o %e)" +%s) - $(date +%s) ))
+EARLY=${EARLY:-$(( WALL_S / 2 ))}
+OWNER=$(cut -d' ' -f1 $EPF 2>/dev/null || true)
+if [ -n "$OWNER" ] && [ "$OWNER" != "$SLURM_JOB_ID" ] && [ "$(squeue -h -j $OWNER -o %T 2>/dev/null)" = "RUNNING" ]; then
+  OEND=$(date -d "$(squeue -h -j $OWNER -o %e)" +%s)
+  if [ $(( OEND - $(date +%s) )) -gt $EARLY ]; then
+    BEGIN=$(date -d "@$(( OEND - EARLY ))" +%Y-%m-%dT%H:%M:%S)
+    if ! squeue -u $USER -h -n $SLURM_JOB_NAME -t PENDING | grep -q .; then
+      XP=ALL${EXCLUDE:+,EXCLUDE=$EXCLUDE}; [ -n "$TAG" ] && XP=$XP,SERVE_TAG=$TAG,SERVE_PRESET=$PRESET${LEAD:+,SUCCESSOR_LEAD=$LEAD}
+      NEXT=$(sbatch --parsable "${SB[@]}" -J $SLURM_JOB_NAME --time=$(squeue -h -j $SLURM_JOB_ID -o %l) \
+             ${EXCLUDE:+--exclude=$EXCLUDE} --export=$XP --begin=$BEGIN $SELF)
+      echo "[$(date +%F_%T)] landed early: owner $OWNER has $(( (OEND - $(date +%s))/3600 ))h left; re-queued as $NEXT for $BEGIN"
+    else
+      echo "[$(date +%F_%T)] landed early: owner $OWNER still serving and a successor is already pending; exiting"
+    fi
+    exit 0
+  fi
+fi
+
 # --- queue the successor (unless stopped or one is already queued) ---
 # Side servers relay too: same job name, tag, preset, walltime and LEAD; the
 # main relay re-reads $P/preset so it is not pinned.
