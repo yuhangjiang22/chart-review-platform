@@ -129,6 +129,10 @@ export interface ResolvedModelEndpoint {
   model: string;
   /** Transport shape: vllm → "openrouter" (chat/completions), azure → "azure-responses". */
   mode: ModelEndpointMode;
+  /** The registry entry's backend ("vllm" | "azure"). Record THIS on run
+   *  artifacts, never `mode`: mode is a wire-shape name, and "openrouter" on a
+   *  PHI draft that actually went to the on-prem vLLM lane reads as a leak. */
+  backend: "azure" | "vllm";
 }
 
 /**
@@ -156,11 +160,11 @@ export function resolveModelEndpoint(
   if (entry.backend === "vllm") {
     const baseUrl = (entry.base_url_env ? env[entry.base_url_env] : entry.base_url) ?? "";
     const apiKey = entry.api_key_env ? (env[entry.api_key_env] ?? "") : "";
-    return { baseUrl, apiKey, model: entry.model, mode: "openrouter" };
+    return { baseUrl, apiKey, model: entry.model, mode: "openrouter", backend: "vllm" };
   }
   // azure backend — Responses API shape.
   const baseUrl =
     env.AZURE_OPENAI_BASE_URL ?? "https://iu-bhds-nlp-project.services.ai.azure.com/openai/v1";
   const apiKey = env[entry.api_key_env ?? "AZURE_OPENAI_API_KEY"] ?? "";
-  return { baseUrl, apiKey, model: entry.deployment, mode: "azure-responses" };
+  return { baseUrl, apiKey, model: entry.deployment, mode: "azure-responses", backend: "azure" };
 }

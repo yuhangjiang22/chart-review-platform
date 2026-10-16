@@ -1908,7 +1908,11 @@ async function runOneAgent(
         // "vllm" for a gpt-5.4-mini call that went to Azure. A wrong backend is
         // worse than none — it is exactly the field a reader would trust to tell
         // two sites' results apart. Caught on the first real run that used it.
-        agent_backend: resolveModelEndpoint(effectiveModel ?? listModels().default ?? "")?.mode
+        // And the entry's BACKEND, not the endpoint's transport `mode`: mode is
+        // "openrouter" for every vllm entry (chat/completions wire shape), which
+        // stamped "openrouter" on 60 PHI drafts that went to the on-prem Quartz
+        // vLLM lane — the one name a PHI audit must never see. 2026-10-16.
+        agent_backend: resolveModelEndpoint(effectiveModel ?? listModels().default ?? "")?.backend
           ?? process.env.DEEPAGENTS_LLM_BACKEND,
       });
       adherenceDraftWritten = true;
