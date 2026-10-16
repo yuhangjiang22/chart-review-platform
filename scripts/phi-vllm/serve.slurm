@@ -11,7 +11,7 @@
 #   switch model: echo ds4 > $P/preset  (next relay job picks it up; or scancel to switch now)
 #   stop  : touch $P/STOP; scancel -n phi_vllm_srv
 #   side server for evaluation (own relay chain, .env untouched, endpoint in $P/endpoint_<tag>):
-#     sbatch --export=ALL,SERVE_TAG=ds4,SERVE_PRESET=ds4,LEAD=10800 -J phi_vllm_ds4 --time=1-00:00:00 \
+#     sbatch --export=ALL,SERVE_TAG=ds4,SERVE_PRESET=ds4 -J phi_vllm_ds4 --time=1-00:00:00 \
 #            <partition opts> serve.slurm
 #     stop: touch $P/STOP_ds4; scancel -n phi_vllm_ds4
 #
@@ -30,9 +30,11 @@ SELF=$PLAT/scripts/phi-vllm/serve.slurm
 # waited a full day and the lane had no server for ~20 h). So the successor is
 # queued the moment this job starts, eligible immediately (LEAD >= walltime =>
 # no --begin): it accrues queue age for the whole walltime, and if it lands
-# early the handover below just happens early. Set LEAD (seconds before walltime
-# end) only to deliberately delay it.
-LEAD=${LEAD:-}
+# early the handover below just happens early. Set SUCCESSOR_LEAD (seconds
+# before walltime end) only to deliberately delay it. (Not LEAD: side-server jobs
+# inherit LEAD=21600 through --export from the generation before this change,
+# and 12270354/12270356 re-imposed a --begin on their successors that way.)
+LEAD=${SUCCESSOR_LEAD:-}
 DRAIN=${DRAIN:-10800}   # after handover keep serving 3 h: a batch reads the endpoint once at launch
 TAG=${SERVE_TAG:-}
 PRESET=${SERVE_PRESET:-$(cat $P/preset 2>/dev/null || echo qwen27)}
@@ -69,7 +71,7 @@ CUCHK='import ctypes,sys;l=ctypes.CDLL("libcuda.so.1");n=ctypes.c_int();sys.exit
 if ! apptainer exec --nv --cleanenv $SIF python3 -c "$CUCHK" 2>/dev/null; then
   BAD=$(hostname -s); EXCLUDE=${EXCLUDE:+$EXCLUDE,}$BAD
   echo "[$(date +%F_%T)] GPU preflight failed on $BAD; resubmitting with --exclude=$EXCLUDE"
-  XP=ALL,EXCLUDE=$EXCLUDE; [ -n "$TAG" ] && XP=$XP,SERVE_TAG=$TAG,SERVE_PRESET=$PRESET${LEAD:+,LEAD=$LEAD}
+  XP=ALL,EXCLUDE=$EXCLUDE; [ -n "$TAG" ] && XP=$XP,SERVE_TAG=$TAG,SERVE_PRESET=$PRESET${LEAD:+,SUCCESSOR_LEAD=$LEAD}
   sbatch --parsable "${SB[@]}" -J $SLURM_JOB_NAME --time=$(squeue -h -j $SLURM_JOB_ID -o %l) \
          --exclude=$EXCLUDE --export=$XP $SELF
   exit 1
@@ -86,7 +88,7 @@ if [ ! -e $P/STOP${TAG:+_$TAG} ]; then
     [ "$(date -d "$BEGIN" +%s)" -gt "$(date +%s)" ] && BEGINOPT=(--begin=$BEGIN) || BEGIN=now
   fi
   if ! squeue -u $USER -h -n $SLURM_JOB_NAME -t PENDING | grep -q .; then
-    XP=ALL${EXCLUDE:+,EXCLUDE=$EXCLUDE}; [ -n "$TAG" ] && XP=$XP,SERVE_TAG=$TAG,SERVE_PRESET=$PRESET${LEAD:+,LEAD=$LEAD}
+    XP=ALL${EXCLUDE:+,EXCLUDE=$EXCLUDE}; [ -n "$TAG" ] && XP=$XP,SERVE_TAG=$TAG,SERVE_PRESET=$PRESET${LEAD:+,SUCCESSOR_LEAD=$LEAD}
     NEXT=$(sbatch --parsable "${SB[@]}" -J $SLURM_JOB_NAME --time=$(squeue -h -j $SLURM_JOB_ID -o %l) \
            ${EXCLUDE:+--exclude=$EXCLUDE} --export=$XP "${BEGINOPT[@]}" $SELF) && echo "[$(date +%F_%T)] successor $NEXT queued, begin $BEGIN"
   fi
