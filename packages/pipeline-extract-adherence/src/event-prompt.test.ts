@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { RuleEvent } from "@chart-review/platform-types";
-import { buildEventWorklistBlock } from "./event-prompt.js";
+import { buildOcsCandidateBlock, buildEventWorklistBlock } from "./event-prompt.js";
 
 const anchored: RuleEvent = {
   event_id: "R-Step@2024-11-14@encounters:18",
@@ -181,5 +181,22 @@ describe("per-event note scoping", () => {
     const block = buildEventWorklistBlock([at("R-Step", "2021-09-25") as never], [RULE as never]);
     expect(block).toContain("R-Step@2021-09-25");
     expect(block).toMatch(/notes in .*: none/);
+  });
+});
+
+describe("buildOcsCandidateBlock", () => {
+  it("is empty when the ETL wrote no candidates, so the prompt is unchanged", () => {
+    expect(buildOcsCandidateBlock([])).toBe("");
+    expect(buildOcsCandidateBlock([{ nope: 1 }])).toBe("");
+  });
+  it("lists every candidate with its cluster, kind, ref and snippet", () => {
+    const out = buildOcsCandidateBlock([
+      { date: "2023-11-10", ref: "notes:2023-11-10__progress_note", kind: "action", cluster: 1, snippet: "Steroid burst x 5 days" },
+      { date: "2024-03-08", ref: "notes:2024-03-08__progress_note", kind: "list", cluster: 2, snippet: "predniSONE 20 MG tablet" },
+    ]);
+    expect(out).toContain("ORAL-STEROID CANDIDATES");
+    expect(out).toContain("cluster 1 — 2023-11-10 [action] notes:2023-11-10__progress_note: \"Steroid burst x 5 days\"");
+    expect(out).toContain("cluster 2 — 2024-03-08 [list]");
+    expect(out).toContain("Never");
   });
 });

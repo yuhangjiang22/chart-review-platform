@@ -133,7 +133,7 @@ are emitted date-ascending and stable.
 Usage (from chart-review-platform/):
   python3 scripts/asthma/omop-extract/derive_anchors.py --prefix patient_fake_asthma [--corpus corpus/patients]
 """
-import argparse, json, os, sys
+import argparse, json, os, re, sys
 from datetime import date, timedelta
 
 WINDOW_DAYS = 365
@@ -579,6 +579,89 @@ def resolve_index_date(patient_dir, omop_dir, pid):
     return None
 
 
+
+# --- note-text ORAL-STEROID CANDIDATES (2026-10-16) -------------------------
+# The source drug table carries no oral-steroid rows for this cohort (31 of the
+# 60 batch-1/2 patients have an EMPTY exacerbation list; 6 of them have in-window
+# notes documenting a burst). So `exacerbations.json` is a precise FLOOR with poor
+# recall. These candidates are NOT anchors and NOT a floor: the write path never
+# checks against them. They are unverified note lines the agent must confirm
+# (cite) or reject when answering T1-ExacerbationsCount. The scan deliberately
+# over-includes — Crohn's prednisone, croup dexamethasone, myasthenia prednisone
+# and medication-list echoes all match — because a false negative here is a
+# missed exacerbation and a false positive costs the agent one sentence.
+OCS_CANDIDATE_PATTERN = re.compile(
+    r"(steroid burst|burst of (?:oral )?steroids?|oral steroids?|systemic steroids?|"
+    r"prednisolone|prednisone|orapred|pediapred|millipred|dexamethasone|decadron|"
+    r"methylprednisolone|medrol)", re.I)
+_OCS_LIST_LIKE = re.compile(
+    r"\b(mg|mcg)\b.*\b(tablet|solution|susp|oral)\b|\bSig:|\bRefills?\b|Taking\?|"
+    r"Authorizing Provider|Medication Sig", re.I)
+_OCS_ACTION = re.compile(
+    r"\b(start|started|begin|began|give|given|gave|prescrib\w*|course|burst|x ?\d ?days?|"
+    r"for \d+ days|\d+ days of|completed|finished|took|taking|rx)\b", re.I)
+OCS_CANDIDATE_MAX = 20
+_KIND_RANK = {"action": 0, "mention": 1, "list": 2}
+
+
+def ocs_note_candidates(patient_dir, win):
+    """Unverified in-window note lines that mention an oral/systemic steroid.
+
+    One entry per matching line, at most two per note (best kinds first), at
+    most OCS_CANDIDATE_MAX per patient (best kinds first, then by date), each
+    with `date` (the note's date), `ref` ("notes:<note_id>"), `kind`
+    (action / mention / list), `cluster` (lines within BURST_SEPARATION_DAYS
+    of each other share a number, so the agent sees which lines are probably
+    the same episode) and a <=160-char `snippet`. Returns [] when the patient
+    has no notes directory.
+    """
+    ndir = os.path.join(patient_dir, "notes")
+    if win is None or not os.path.isdir(ndir):
+        return []
+    rows = []
+    for fn in sorted(os.listdir(ndir)):
+        if not fn.endswith(".txt"):
+            continue
+        d = parse_date(fn[:10])
+        if d is None or not _in_window(d, win):
+            continue
+        per_note = []
+        try:
+            with open(os.path.join(ndir, fn), errors="ignore") as f:
+                for line in f:
+                    text = " ".join(line.split())
+                    m = OCS_CANDIDATE_PATTERN.search(text)
+                    if not m:
+                        continue
+                    # centre the snippet on the match so a long plan line still
+                    # shows the steroid phrase, not just its opening words
+                    start = max(0, m.start() - 70)
+                    text = ("..." if start else "") + text[start:start + 160]
+                    if _OCS_ACTION.search(text):
+                        kind = "action"
+                    elif _OCS_LIST_LIKE.search(text):
+                        kind = "list"
+                    else:
+                        kind = "mention"
+                    per_note.append({"date": d.isoformat(), "ref": "notes:" + fn[:-4],
+                                     "kind": kind, "snippet": text})
+        except OSError:
+            continue
+        per_note.sort(key=lambda r: _KIND_RANK[r["kind"]])
+        rows.extend(per_note[:2])
+    rows.sort(key=lambda r: (_KIND_RANK[r["kind"]], r["date"]))
+    rows = rows[:OCS_CANDIDATE_MAX]
+    rows.sort(key=lambda r: r["date"])
+    cluster, last = 0, None
+    for r in rows:
+        d = parse_date(r["date"])
+        if last is None or (d - last).days > BURST_SEPARATION_DAYS:
+            cluster += 1
+        r["cluster"] = cluster
+        last = d
+    return rows
+
+
 def derive_for_patient(patient_dir):
     pid = os.path.basename(os.path.normpath(patient_dir))
     omop_dir = os.path.join(patient_dir, "omop")
@@ -624,10 +707,12 @@ def derive_for_patient(patient_dir):
     os.makedirs(adir, exist_ok=True)
     counts = {"skipped": stats["skipped"], "out_of_window": stats["out_of_window"],
               "ocs_not_asthma": stats.get("ocs_not_asthma", 0)}
+    candidates = ocs_note_candidates(patient_dir, win)
     for name, rows in (("asthma_encounters", enc_anchors),
                        ("ocs_bursts", bursts),
                        ("exacerbations", exac_out),
-                       ("obligation_points", obligation)):
+                       ("obligation_points", obligation),
+                       ("ocs_candidates", candidates)):
         with open(os.path.join(adir, f"{name}.json"), "w") as f:
             json.dump(rows, f, indent=1)
             f.write("\n")
@@ -647,6 +732,9 @@ def main():
                      help="only process patient dirs whose name starts with this prefix "
                           "(e.g. patient_fake_asthma or patient_real_asthma) — required, no default, "
                           "to avoid accidentally processing the whole corpus")
+    ap.add_argument("--candidates-only", action="store_true",
+                     help="write only anchors/ocs_candidates.json (note-text oral-steroid "
+                          "candidates); leave the four anchor lists untouched")
     a = ap.parse_args()
     n, errors = 0, 0
     for pid in sorted(os.listdir(a.corpus)):
@@ -654,6 +742,21 @@ def main():
             continue
         pdir = os.path.join(a.corpus, pid)
         if not os.path.isdir(os.path.join(pdir, "omop")):
+            continue
+        if a.candidates_only:
+            try:
+                win = window_for(resolve_index_date(pdir, os.path.join(pdir, "omop"), pid))
+                rows = ocs_note_candidates(pdir, win)
+                os.makedirs(os.path.join(pdir, "anchors"), exist_ok=True)
+                with open(os.path.join(pdir, "anchors", "ocs_candidates.json"), "w") as f:
+                    json.dump(rows, f, indent=1)
+                    f.write("\n")
+                kinds = {k: sum(1 for r in rows if r["kind"] == k) for k in ("action", "mention", "list")}
+                print(f"[anchors] {pid}: ocs_candidates={len(rows)} {kinds} clusters={len({r['cluster'] for r in rows})}")
+                n += 1
+            except Exception as e:
+                print(f"[anchors] ERROR {pid}: {e}", file=sys.stderr)
+                errors += 1
             continue
         try:
             counts = derive_for_patient(pdir)
@@ -668,7 +771,7 @@ def main():
             sfx += f" out_of_window={counts['out_of_window']}"
         print(f"[anchors] {pid}: encounters={counts['asthma_encounters']} "
               f"bursts={counts['ocs_bursts']} exacerbations={counts['exacerbations']} "
-              f"obligation={counts['obligation_points']}{sfx}")
+              f"obligation={counts['obligation_points']} ocs_candidates={counts.get('ocs_candidates', 0)}{sfx}")
         n += 1
     if n == 0:
         print(f"[anchors] WARNING: 0 patients matched --prefix {a.prefix!r} under {a.corpus!r}", file=sys.stderr)

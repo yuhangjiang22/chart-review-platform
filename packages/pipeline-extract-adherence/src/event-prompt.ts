@@ -221,3 +221,56 @@ export function buildEventWorklistBlock(
   lines.push("");
   return lines.join("\n");
 }
+
+/** One row of anchors/ocs_candidates.json (derive_anchors.py, 2026-10-16). */
+export interface OcsCandidate {
+  date: string;
+  ref?: string;
+  kind?: string;
+  cluster?: number;
+  snippet?: string;
+}
+
+/** Prompt section listing the ETL's unverified note-text oral-steroid
+ *  candidates for T1-ExacerbationsCount. Empty string when there are none, so
+ *  a patient without candidates gets a byte-identical prompt.
+ *
+ *  Why this exists: the site's drug table carries few or no oral-steroid rows,
+ *  so the precomputed exacerbation count (the write-path FLOOR) has poor
+ *  recall. The instrument already lets the agent add note-documented bursts
+ *  above the floor, but on a like-for-like run one model found a patient's two
+ *  documented bursts and the other answered 0 — it never searched. Putting the
+ *  candidates in front of the agent removes the search step; the judgement
+ *  (asthma burst vs croup dexamethasone vs Crohn's prednisone vs a med-list
+ *  echo) stays with the agent, which is why these are candidates and not
+ *  anchors: the write path never checks against them. */
+export function buildOcsCandidateBlock(rows: unknown[]): string {
+  const cands = rows.filter(
+    (r): r is OcsCandidate => typeof r === "object" && r !== null && typeof (r as OcsCandidate).date === "string",
+  );
+  if (cands.length === 0) return "";
+  const lines = [
+    "--- ORAL-STEROID CANDIDATES FROM NOTES (unverified; for T1-ExacerbationsCount) ---",
+    "This site's drug table carries few or no oral-steroid rows, so the precomputed",
+    "exacerbation count (the FLOOR) can miss a note-documented steroid burst. Every",
+    "in-window note line mentioning an oral/systemic steroid is listed below, grouped",
+    "into episodes (lines within 14 days share a cluster number). For EACH cluster",
+    "decide: an asthma exacerbation treated with an oral steroid course that the",
+    "floor does not already count -> add ONE exacerbation for that cluster and cite",
+    "the line; otherwise do not add it. Reasons to reject: steroid given for a",
+    "non-asthma indication (croup, Crohn's, allergic reaction, pneumonia, ...), a",
+    "medication-list echo of an old course, a single ED dose when that ED visit is",
+    "already in the encounters (already counted), or the same episode as a counted",
+    "exacerbation. Read the note before deciding when the line is ambiguous. Never",
+    "answer BELOW the floor.",
+  ];
+  for (const c of cands) {
+    const cl = c.cluster !== undefined ? `cluster ${c.cluster}` : "cluster ?";
+    const kind = c.kind ? ` [${c.kind}]` : "";
+    const ref = c.ref ? ` ${c.ref}` : "";
+    const snip = c.snippet ? `: "${c.snippet}"` : "";
+    lines.push(`  ${cl} — ${c.date}${kind}${ref}${snip}`);
+  }
+  lines.push("--- End oral-steroid candidates ---");
+  return lines.join("\n");
+}

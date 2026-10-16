@@ -1387,7 +1387,7 @@ async function runOneAgent(
       // same lexical scope, no need to re-load/re-derive.
       const {
         loadAdherenceSkill, expandEventWorklist, toAnchorEntries, buildEventWorklistBlock,
-        computeWorklistHash, missingAnchorLists,
+        computeWorklistHash, missingAnchorLists, buildOcsCandidateBlock,
       } = await import("@chart-review/pipeline-extract-adherence");
       const skill = loadAdherenceSkill(taskId);
       const rawAnchors = readAnchors(patientId);
@@ -1484,6 +1484,9 @@ async function runOneAgent(
         }
       }
       const eventBlock = buildEventWorklistBlock(eventWorklist, skill.rules, listNotes(patientId));
+      // Unverified note-text oral-steroid candidates (anchors/ocs_candidates.json);
+      // "" when the ETL wrote none, so the prompt is unchanged for such patients.
+      const ocsBlock = buildOcsCandidateBlock(rawAnchors.ocs_candidates ?? []);
 
       const adherenceUserPrompt = [
         `Adherence chart review for patient \`${patientId}\` on task \`${taskId}\`.`,
@@ -1537,6 +1540,11 @@ async function runOneAgent(
           "Step 4b (only when an EVENT WORK-LIST section appears below): commit every",
           "        listed event via set_event_answer BEFORE calling set_review_status.",
           eventBlock,
+        ] : []),
+        ...(ocsBlock ? [
+          "Step 4c (only when an ORAL-STEROID CANDIDATES section appears below): judge",
+          "        every cluster before committing T1-ExacerbationsCount.",
+          ocsBlock,
         ] : []),
         // SILENCE IS NOT AN ANSWER. On a live run the agent committed 12 of 14
         // period questions and stopped with "all APPLICABLE adherence
