@@ -27,6 +27,7 @@ import {
   atomicWriteText,
   parseCriterionMd,
   buildCriterionMd,
+  patchCriterionMd,
 } from "./lib/criterion-md.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -172,19 +173,32 @@ export const rubricRoutes: RouteEntry[] = [
       const schema = fm.answer_schema as { enum?: string[] } | undefined;
       const currentEnum: string[] = Array.isArray(schema?.enum) ? (schema!.enum as string[]) : [];
 
-      const newContent = buildCriterionMd({
-        field_id: fieldId,
-        prompt: typeof patch.prompt === "string" ? patch.prompt : (fm.prompt as string) ?? "",
-        enumValues: patch.enum ?? currentEnum,
-        cardinality: (fm.cardinality as string) ?? "one",
-        group: (fm.group as string) ?? "",
-        definition: typeof patch.definition === "string" ? patch.definition : parsed.definition,
-        extraction_guidance:
-          typeof patch.extraction_guidance === "string"
-            ? patch.extraction_guidance
-            : parsed.extraction_guidance,
-        examples: typeof patch.examples === "string" ? patch.examples : parsed.examples,
-      });
+      // Edit in place: only what the editor changed is rewritten, so frontmatter
+      // keys and sections this route does not model (polarity, derivation, a
+      // non-enum answer schema, task-specific sections) survive the save.
+      // Rebuilding is the fallback for a file with no frontmatter at all.
+      const newContent =
+        patchCriterionMd(raw, {
+          prompt: typeof patch.prompt === "string" ? patch.prompt : undefined,
+          enumValues: patch.enum,
+          definition: typeof patch.definition === "string" ? patch.definition : undefined,
+          extraction_guidance:
+            typeof patch.extraction_guidance === "string" ? patch.extraction_guidance : undefined,
+          examples: typeof patch.examples === "string" ? patch.examples : undefined,
+        }) ??
+        buildCriterionMd({
+          field_id: fieldId,
+          prompt: typeof patch.prompt === "string" ? patch.prompt : (fm.prompt as string) ?? "",
+          enumValues: patch.enum ?? currentEnum,
+          cardinality: (fm.cardinality as string) ?? "one",
+          group: (fm.group as string) ?? "",
+          definition: typeof patch.definition === "string" ? patch.definition : parsed.definition,
+          extraction_guidance:
+            typeof patch.extraction_guidance === "string"
+              ? patch.extraction_guidance
+              : parsed.extraction_guidance,
+          examples: typeof patch.examples === "string" ? patch.examples : parsed.examples,
+        });
 
       atomicWriteText(mdPath, newContent);
       return { ok: true };

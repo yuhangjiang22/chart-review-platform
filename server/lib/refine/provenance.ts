@@ -18,6 +18,7 @@ import {
   criterionMdPath,
   parseCriterionMd,
   buildCriterionMd,
+  patchCriterionMd,
   atomicWriteText,
 } from "../criterion-md.js";
 
@@ -143,7 +144,8 @@ export function applyRefinement(input: ApplyRefinementInput): RefinementLogEntry
     throw new Error(`criterion ${input.fieldId} not found for task ${input.taskId}`);
   }
 
-  const parsed = parseCriterionMd(fs.readFileSync(mdPath, "utf8"));
+  const raw = fs.readFileSync(mdPath, "utf8");
+  const parsed = parseCriterionMd(raw);
   const fm = parsed.frontmatter;
   const prior = parsed.extraction_guidance.trim();
 
@@ -172,7 +174,8 @@ export function applyRefinement(input: ApplyRefinementInput): RefinementLogEntry
   const schema = fm.answer_schema as { enum?: string[] } | undefined;
   const enumValues: string[] = Array.isArray(schema?.enum) ? (schema!.enum as string[]) : [];
 
-  const newMd = buildCriterionMd({
+  // In place: only the guidance section changes (see patchCriterionMd).
+  const newMd = patchCriterionMd(raw, { extraction_guidance: next }) ?? buildCriterionMd({
     field_id: input.fieldId,
     prompt: typeof fm.prompt === "string" ? fm.prompt : "",
     enumValues,
@@ -234,14 +237,17 @@ export function revertRefinement(opts: {
   if (!fs.existsSync(mdPath)) {
     throw new Error(`criterion ${entry.field_id} not found for task ${opts.taskId}`);
   }
-  const parsed = parseCriterionMd(fs.readFileSync(mdPath, "utf8"));
+  const raw = fs.readFileSync(mdPath, "utf8");
+  const parsed = parseCriterionMd(raw);
   const intervening_edit =
     parsed.extraction_guidance.trim() !== entry.new_extraction_guidance.trim();
 
   const fm = parsed.frontmatter;
   const schema = fm.answer_schema as { enum?: string[] } | undefined;
   const enumValues: string[] = Array.isArray(schema?.enum) ? (schema!.enum as string[]) : [];
-  const newMd = buildCriterionMd({
+  const newMd = patchCriterionMd(raw, {
+    extraction_guidance: entry.prior_extraction_guidance,
+  }) ?? buildCriterionMd({
     field_id: entry.field_id,
     prompt: typeof fm.prompt === "string" ? fm.prompt : "",
     enumValues,
