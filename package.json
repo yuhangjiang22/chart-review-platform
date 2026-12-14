@@ -41,7 +41,7 @@
     "cmdk": "^1.1.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
-    "express": "^4.21.0",
+    "express": "^4.22.3",
     "lucide-react": "^1.14.0",
     "multer": "^2.1.1",
     "pdfkit": "^0.18.0",
@@ -53,10 +53,10 @@
     "tailwind-merge": "^3.5.0",
     "tailwindcss-animate": "^1.0.7",
     "ulid": "^3.0.2",
-    "uuid": "^10.0.0",
+    "uuid": "^14.0.3",
     "ws": "^8.18.0",
     "yaml": "^2.6.0",
-    "zod": "^3.23.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.60.0",
@@ -68,17 +68,16 @@
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
-    "@types/uuid": "^10.0.0",
     "@types/ws": "^8.5.12",
-    "@vitejs/plugin-react": "^4.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "autoprefixer": "^10.4.20",
     "concurrently": "^9.0.0",
     "jsdom": "^29.1.1",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.14",
-    "tsx": "^4.19.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.5.0",
-    "vite": "^5.4.0",
-    "vitest": "^2.1.9"
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
   }
 }

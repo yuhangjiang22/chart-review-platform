@@ -16,6 +16,6 @@
     "@anthropic-ai/claude-agent-sdk": "^0.1.28",
     "@chart-review/mcp-core": "*",
     "@chart-review/tasks": "*",
-    "zod": "^3.23.0"
+    "zod": "^4.6.7"
   }
 }

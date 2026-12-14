@@ -19,6 +19,6 @@
     "@chart-review/pipeline-extract-adherence": "*",
     "@chart-review/platform-types": "*",
     "@chart-review/tasks": "*",
-    "zod": "^3.23.0"
+    "zod": "^4.6.7"
   }
 }
