@@ -73,6 +73,14 @@ corpus/index.json
 python/.venv/
 .venv/
 
+# PHI note dumps pulled from the project drive (e.g. bso_ad_sample*.csv).
+# These are real patient notes — convert to the corpus layout on Quartz,
+# never commit the raw dumps.
+python/data/
+python/*.csv
+# the committed drug ingredient list used by rucam fixtures stays.
+!python/masterlist02-26.xlsx
+
 # Local-only rendered artifacts — the .md/.html source is tracked; the big
 # rendered "*.local.html" is a per-machine preview, not source.
 *.local.html

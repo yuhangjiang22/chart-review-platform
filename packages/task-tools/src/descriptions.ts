@@ -8,14 +8,14 @@ import { toolProfileFor, STRUCTURED_DATA_TOOLS, type ToolProfile } from "./index
 export const TOOL_DESCRIPTIONS: Record<string, string> = {
   // Notes (read) — shared by every agent task
   list_notes: "List the patient's note files (name, date, type).",
-  read_note: "Read one note's full text.",
-  read_notes: "Read several notes' full text at once.",
+  read_note: "Read one note's full text. Filename MUST come verbatim from list_notes; fabricated names return {ok: false, error_code: \"unknown_note\"}.",
+  read_notes: "Read several notes' full text at once. Each filename MUST come verbatim from list_notes; fabricated names return a per-entry {ok: false, error_code: \"unknown_note\"} refusal.",
   search_notes: "Keyword-search across all of the patient's notes.",
   get_note_section: "Pull just a note's relevant sections (Assessment/Labs/HPI…) — cheaper than full text.",
   // Criteria (phenotype)
   list_criteria: "List the rubric's criteria (the fields to answer).",
-  read_criterion: "Read one criterion's definition + extraction guidance.",
-  read_criteria: "Read several criteria at once.",
+  read_criterion: "Read one criterion's definition + extraction guidance. When the criterion declares `uses.keyword_sets`, the response also carries `pre_retrieved_evidence` — note snippets the platform has already fetched by running search_notes for every term in those sets. Answer from these hits (plus any further search_notes / read_note calls you make); never claim retrieved evidence that is not present in a hit list.",
+  read_criteria: "Compact rubric overview (prompt + answer_schema + which keyword_sets will fire on read_criterion). Does NOT return the criterion body and does NOT run the keyword-set prefetch — use read_criterion per field for that.",
   // Write / evidence (phenotype)
   find_quote_offsets: "Locate a verbatim quote's character offsets in a note (for faithful citation).",
   set_field_assessment: "Commit an answer + rationale + evidence for one criterion (faithfulness-gated write).",

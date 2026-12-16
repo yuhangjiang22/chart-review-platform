@@ -1,6 +1,12 @@
 import fs from "fs";
 import path from "path";
-import { guidelineDir, guidelinesRoot, loadSkillBundle, isSkillBundleAt } from "@chart-review/rubric";
+import {
+  guidelineDir,
+  guidelinesRoot,
+  loadSkillBundle,
+  isSkillBundleAt,
+  type OperationalLayer,
+} from "@chart-review/rubric";
 
 /**
  * Top-level task kind discriminator. Used to dispatch phase routes, MCP
@@ -51,6 +57,18 @@ export interface CompiledTask {
   /** When true, the Studio offers per-note labeling for this task (a toggle at
    *  session creation). Read from meta.yaml; spread through loadSkillBundle. */
   supports_per_note?: boolean;
+  /**
+   * How phenotype runs extract field_assessments:
+   *   "agent"  — default. Deepagents loop orchestrates MCP tool calls
+   *              (list_criteria → read_criterion → set_field_assessment …).
+   *   "direct" — server drives the per-field loop; each field is one scoped
+   *              LLM call with criterion body + pre-retrieved evidence. No
+   *              agent tool-calling. Eliminates early-stop, workflow-skip,
+   *              and find_quote_offsets doom-loop failure modes documented
+   *              in the ACTS Nov-2026 pilots.
+   * Read from meta.yaml; spread through loadSkillBundle. NER + adherence
+   * tasks ignore this flag (they have their own driver). */
+  extract_mode?: "agent" | "direct";
   review_unit?: string;
   manual_version?: string;
   source_document_sha: string;
@@ -59,6 +77,11 @@ export interface CompiledTask {
   final_output?: string;
   overview_prose?: string;
   fields: CompiledField[];
+  /** Accumulated operational knowledge (keyword_sets, code_sets, edge_cases,
+   *  exemplars, note_type_filters) populated by loadSkillBundle at task load.
+   *  Optional at the type level because some draft or test-fixture tasks may
+   *  not expose the layer; present for every runtime-compiled task. */
+  operational?: OperationalLayer;
 }
 
 /**

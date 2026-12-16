@@ -310,6 +310,10 @@ if (want("read_note")) {
         "lets you fetch a later window. Response includes `truncated` +",
         "`next_offset`. Do not `cat`/`sed` notes via shell — that echoes",
         "the entire file into the conversation history at every turn.",
+        "`filename` MUST come VERBATIM from the list_notes response — do",
+        "not guess, auto-complete, or extrapolate names from patterns in",
+        "other filenames (dates, service types, sequential numbering). A",
+        "name not in list_notes returns {ok:false, error_code:\"unknown_note\"}.",
       ].join(" "),
       inputSchema: {
         filename: z.string(),
@@ -592,6 +596,15 @@ if (want("read_criterion")) {
         "Pass `field_id` (from list_criteria). Do not `cat`/`sed` criterion",
         "files via shell — `for f in *.md; do cat $f; done` dumps every byte",
         "into the conversation history.",
+        "When the criterion declares `uses.keyword_sets` in its frontmatter,",
+        "the response also includes `pre_retrieved_evidence`: an object with",
+        "`keyword_sets_consulted`, `terms_searched`, `total_hits`, and a",
+        "`hits` array of {term, filename, offset, snippet} entries the",
+        "platform pre-fetched by running search_notes for every term. Treat",
+        "these hits as your primary evidence pool for that criterion — you",
+        "may still call search_notes/read_note for follow-up, but never",
+        "claim a search was run or a hit exists unless it is actually in",
+        "this list or a tool call you made yourself this turn.",
       ].join(" "),
       inputSchema: {
         field_id: z.string(),
@@ -612,6 +625,9 @@ if (want("read_notes")) {
         "large-tool-result offload, which the agent then can't page back).",
         "The entry includes total_chars, returned_chars, and a truncated flag",
         "(max_chars_per_note, default 8192).",
+        "`filename` MUST come VERBATIM from list_notes — do not fabricate or",
+        "extrapolate sequential names. A name not in list_notes returns the",
+        "entry {ok:false, error_code:\"unknown_note\"} rather than reading.",
       ].join(" "),
       inputSchema: {
         // Capped at 1: a single oversized read_notes result is what overflows
@@ -631,10 +647,16 @@ if (want("read_criteria")) {
     "read_criteria",
     {
       description: [
-        "PREFER OVER MULTIPLE read_criterion CALLS. Returns N rubric",
-        "criterion definitions in a single tool result. Pass the list of",
-        "field_ids (from list_criteria). This is the most efficient way to",
-        "bootstrap on the rubric — one round-trip instead of one per criterion.",
+        "Returns a COMPACT rubric overview: for each field_id you pass, its",
+        "question prompt, answer_schema, and which keyword_sets will fire on",
+        "read_criterion. Does NOT return the criterion body and does NOT run",
+        "the keyword-set prefetch — that is exclusively on read_criterion,",
+        "one criterion at a time, so each tool result stays small enough to",
+        "reach the model inline (batching the full body + full prefetch for",
+        "N criteria overflows the runtime's large-tool-result offload and",
+        "the agent then can't page it back). Use this to plan which fields",
+        "to answer; then call read_criterion(field_id) per field to get the",
+        "full extraction guidance and the pre-retrieved evidence hits.",
       ].join(" "),
       inputSchema: {
         field_ids: z.array(z.string()).max(50),

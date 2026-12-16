@@ -452,6 +452,7 @@ import {
 } from "@chart-review/patients";
 import { resolveRolePrompt, validateAgentSpec } from "@chart-review/agent-specs";
 import { extractSpansDirect } from "@chart-review/pipeline-extract-ner";
+import { extractFieldsDirect } from "@chart-review/pipeline-extract-phenotype-direct";
 import { extractLabelsForNote, parseVaccineTables, type VaccineCatalog } from "@chart-review/pipeline-extract-pernote";
 import { writePerNoteAssessments } from "@chart-review/domain-review";
 import { pathFor } from "@chart-review/storage";
@@ -1157,6 +1158,13 @@ async function runOneAgent(
   const isNerTask = task.task_kind === "ner";
   const isAdherenceTask = task.task_kind === "adherence";
   const isPerNote = !!manifest.per_note && task.task_kind === "phenotype";
+  // Opt-in server-driven per-field extraction: meta.yaml declares
+  // `extract_mode: direct`. The deepagents agent loop never runs for these
+  // tasks — see the dispatch block further down and
+  // pipeline-extract-phenotype-direct for the rationale (ACTS Nov-2026
+  // pilots showed ~33% drafting rate under the agent loop with Qwen3-32B).
+  const isPhenotypeDirect =
+    task.task_kind === "phenotype" && task.extract_mode === "direct" && !isPerNote;
 
   const ppDir = perPatientDir(runId, patientId);
   fs.mkdirSync(path.join(ppDir, "agents"), { recursive: true });
@@ -1269,6 +1277,46 @@ async function runOneAgent(
   const auditHooks = buildAuditHooks({ patientId, taskId, sessionId });
 
   await withReviewsRoot(scratchRoot, async () => {
+    if (isPhenotypeDirect) {
+      // Direct-LLM phenotype extraction. Server drives the 26-field loop
+      // (one scoped LLM call per field with criterion body + pre-retrieved
+      // keyword-set hits); writes go through mcp-core's setFieldAssessment,
+      // same gates as the agent path. The deepagents loop never runs for
+      // these tasks. See pipeline-extract-phenotype-direct for details.
+      const endpoint = resolveModelEndpoint(effectiveModel ?? "");
+      if (!endpoint) {
+        agentError = `phenotype-direct: model '${effectiveModel ?? "(unset)"}' has no python/models.json entry`;
+        return;
+      }
+      const transcriptFp = agentTranscriptPath(runId, patientId, spec.id);
+      let r: Awaited<ReturnType<typeof extractFieldsDirect>>;
+      try {
+        r = await extractFieldsDirect({
+          patientId,
+          task,
+          sessionId,
+          baseUrl: endpoint.baseUrl,
+          apiKey: endpoint.apiKey,
+          model: endpoint.model,
+          mode: endpoint.mode,
+          transcriptPath: transcriptFp,
+        });
+      } catch (e) {
+        agentError = `phenotype-direct extractor threw: ${(e as Error).message ?? String(e)}`;
+        return;
+      }
+      writeCount += r.fields_written;
+      if (r.estimated_cost_usd > 0) cost = (cost ?? 0) + r.estimated_cost_usd;
+      if (r.error) {
+        agentError = r.error;
+      } else if (r.fields_written === 0 && r.fields_errored > 0) {
+        // Every field failed — classify as error so salvage-on-error kicks
+        // in (though with 0 writes there's nothing to salvage).
+        agentError =
+          `phenotype-direct wrote 0 fields; first per-field reason: ${r.errors[0]?.reason ?? "unknown"}`;
+      }
+      return;
+    }
     if (isNerTask) {
       // NER: direct LLM call per note, no agent loop, no MCP tool calls.
       // One round-trip per note (identify spans) plus a per-span normalize

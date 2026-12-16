@@ -12,6 +12,7 @@
 // protocol. Adapters only translate transport-specific message shapes.
 
 import { z } from "zod";
+import { parse as parseYaml } from "yaml";
 import { findQuoteOffsetsImpl } from "@chart-review/find-quote-offsets";
 import type { CompiledTask } from "@chart-review/tasks";
 import {
@@ -50,6 +51,19 @@ export interface McpSession {
   patientId: string;
   task: CompiledTask;
   sessionId: string;
+  /** Per-session set of field_ids the agent has read via `read_criterion`
+   *  (singular only — `read_criteria` is a compact overview that does not
+   *  carry the body or the prefetched evidence, so it does not satisfy this).
+   *  Consulted by the `set_field_assessment` gate for criteria that declare
+   *  `uses.keyword_sets`. Lazily initialized on first read. */
+  readCriterionIds?: Set<string>;
+  /** Per-session cache of the real note filenames for this patient, from
+   *  `listNotes`. Lazily populated the first time `read_note` / `read_notes`
+   *  validates a filename. Used to catch the Nov-27 Qwen hallucination mode
+   *  where the agent extrapolated sequential filenames (e.g.
+   *  `043_2015-12-31_Emergency_Dept_MD_Progress_Note.txt`) that did not exist,
+   *  burned the recursion budget retrying, and never started the rubric work. */
+  knownNoteFilenames?: Set<string>;
 }
 
 /** Optional hook fired after every successful state mutation. The
@@ -349,6 +363,34 @@ export async function setFieldAssessment(
       ],
     };
   }
+  // ── read-criterion gate ──────────────────────────────────────────
+  // For criteria that declare `uses.keyword_sets` (opt-in per criterion),
+  // require the agent to have called `read_criterion(field_id)` at least
+  // once in this session before accepting a `set_field_assessment` on that
+  // field. The pre-retrieved evidence hits the agent needs to answer this
+  // criterion ride on the `read_criterion` response — refusing without it
+  // caught Sneha's Nov-24 pilot where the agent made 46 `set_field_assessment`
+  // calls on a patient without ever reading the criterion bodies.
+  // Backward-compatible: criteria without `uses.keyword_sets` are unaffected,
+  // so other phenotypes (rucam, cp-depression, asthma, lung, malo, lcn,
+  // cancer-diagnosis) are not gated. Same non-isError convention as above.
+  if (criterionDeclaresKeywordSets(session, payload.field_id)) {
+    if (!session.readCriterionIds?.has(payload.field_id)) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              ok: false,
+              action_type: "set_field_assessment",
+              error_code: "read_criterion_required",
+              message: `Call read_criterion("${payload.field_id}") before set_field_assessment — the response carries pre-retrieved evidence snippets you must consult before answering this criterion. read_criteria (batch) is a compact overview only; it does not satisfy this gate.`,
+            }),
+          },
+        ],
+      };
+    }
+  }
   const enumVals = field?.answer_schema?.enum;
   return runAction(
     session,
@@ -620,6 +662,15 @@ export async function readNoteTool(
   args: ReadNoteArgs,
 ): Promise<CallToolResult> {
   const filename = args.filename.endsWith(".txt") ? args.filename : `${args.filename}.txt`;
+  // Validate against list_notes before touching the filesystem. Catches
+  // agent-fabricated filenames (the Nov-27 Qwen hallucination mode) with a
+  // clear, prescriptive error rather than a bare ENOENT.
+  const known = knownNoteFilenames(session);
+  if (known.size > 0 && !known.has(filename)) {
+    return {
+      content: [{ type: "text", text: JSON.stringify(unknownNoteRefusal(filename)) }],
+    };
+  }
   let content: string;
   try {
     content = readNoteFn(session.patientId, filename);
@@ -681,6 +732,13 @@ export async function getNoteSectionTool(
   args: GetNoteSectionArgs,
 ): Promise<CallToolResult> {
   const filename = args.filename.endsWith(".txt") ? args.filename : `${args.filename}.txt`;
+  // Same unknown_note validation as read_note / read_notes.
+  const known = knownNoteFilenames(session);
+  if (known.size > 0 && !known.has(filename)) {
+    return {
+      content: [{ type: "text", text: JSON.stringify(unknownNoteRefusal(filename)) }],
+    };
+  }
   let content: string;
   try {
     content = readNoteFn(session.patientId, filename);
@@ -865,6 +923,169 @@ export async function listCriteriaTool(
   }
 }
 
+// ── Path A: keyword-set pre-fetch ─────────────────────────────────────
+//
+// When a criterion's YAML frontmatter declares `uses.keyword_sets: [...]`,
+// read_criterion / read_criteria pre-run `search_notes` for every term in
+// each referenced set and attach the hits to the tool response as
+// `pre_retrieved_evidence`. The LLM therefore sees concrete note snippets
+// at the moment it asks for the criterion and cannot "skip-and-fabricate"
+// the search step (the audit-log confabulation documented in platform
+// issue #3). Criteria with no `uses:` block get no pre-fetch and the
+// response shape is unchanged — opt-in per criterion.
+
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+
+/** Lazy-populate `session.knownNoteFilenames` from `listNotes` and return it.
+ *  Called once per session on the first `read_note` / `read_notes`; subsequent
+ *  validations hit the cached set. Returns an empty set on resolution error
+ *  so the gate is fail-open (validation must never block an agent when the
+ *  underlying list call is itself failing). */
+function knownNoteFilenames(session: McpSession): Set<string> {
+  if (session.knownNoteFilenames) return session.knownNoteFilenames;
+  const set = new Set<string>();
+  try {
+    for (const n of listNotesFn(session.patientId)) {
+      if (n && typeof (n as { filename?: unknown }).filename === "string") {
+        set.add((n as { filename: string }).filename);
+      }
+    }
+  } catch {
+    // leave empty — validation fail-open
+  }
+  session.knownNoteFilenames = set;
+  return set;
+}
+
+/** Build the structured refusal that `read_note` / `read_notes` return when
+ *  the agent asks for a filename not in the patient's note index. The
+ *  message is deliberately prescriptive: the Nov-27 ACTS pilot showed that a
+ *  bare "ENOENT" from the filesystem was not enough to break Qwen out of a
+ *  sequential-pattern hallucination — the agent needs to be told explicitly
+ *  that it cannot fabricate names from the ones it already saw. */
+function unknownNoteRefusal(filename: string) {
+  return {
+    ok: false,
+    error_code: "unknown_note",
+    message:
+      `No note named "${filename}" exists for this patient. Use filenames VERBATIM from the ` +
+      `list_notes response — do NOT guess, auto-complete, or extrapolate names from patterns ` +
+      `you see in other notes' filenames (dates, service types, sequential numbering). If you ` +
+      `need to see the available filenames again, call list_notes.`,
+  };
+}
+
+/** True when the criterion's markdown frontmatter declares
+ *  `uses.keyword_sets`. Used by the `set_field_assessment` read-first gate
+ *  to decide whether to require a prior `read_criterion` for this field.
+ *  Returns false (unsafe-side-off) on any resolution / parse error — a
+ *  missing or malformed criterion must not block the agent. */
+function criterionDeclaresKeywordSets(session: McpSession, fieldId: string): boolean {
+  if (!/^[a-zA-Z0-9_-]+$/.test(fieldId)) return false;
+  try {
+    const fp = path.join(
+      resolveRubricRoot(session.task.task_id), "references", "criteria",
+      `${fieldId}.md`,
+    );
+    if (!fs.existsSync(fp)) return false;
+    const content = fs.readFileSync(fp, "utf8");
+    return parseCriterionKeywordSetRefs(content).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Extract `uses.keyword_sets` from a criterion markdown's YAML frontmatter.
+ *  Returns `[]` if frontmatter is missing, malformed, or has no uses block. */
+function parseCriterionKeywordSetRefs(markdown: string): string[] {
+  const m = FRONTMATTER_RE.exec(markdown);
+  if (!m) return [];
+  let fm: unknown;
+  try { fm = parseYaml(m[1]); } catch { return []; }
+  if (!fm || typeof fm !== "object") return [];
+  const uses = (fm as { uses?: unknown }).uses;
+  if (!uses || typeof uses !== "object") return [];
+  const ks = (uses as { keyword_sets?: unknown }).keyword_sets;
+  if (!Array.isArray(ks)) return [];
+  return ks.filter((x): x is string => typeof x === "string" && x.length > 0);
+}
+
+/** Per-criterion caps: enough to help a short-note chart, bounded enough
+ *  to keep the tool response below ~8 KiB even when every term hits. */
+const PREFETCH_MAX_HITS_PER_TERM = 3;
+const PREFETCH_MAX_TOTAL_HITS = 40;
+
+interface PrefetchedHit {
+  term: string;
+  filename: string;
+  offset: number;
+  snippet: string;
+}
+
+interface PrefetchedEvidence {
+  keyword_sets_consulted: string[];
+  keyword_sets_missing: string[];
+  terms_searched: number;
+  total_hits: number;
+  hits: PrefetchedHit[];
+  /** True when the (filename, offset) hit cap was reached and some hits were dropped. */
+  truncated: boolean;
+}
+
+/** Resolve each referenced keyword_set id against the compiled operational
+ *  layer and run `searchNotesTool` once per term. Hits that share
+ *  (filename, offset) with an earlier hit are dropped — same chart span,
+ *  different term — and the kept hit's `term` records the first term that
+ *  surfaced it. */
+async function prefetchKeywordHits(
+  session: McpSession,
+  keywordSetIds: string[],
+): Promise<PrefetchedEvidence> {
+  const consulted: string[] = [];
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  const hits: PrefetchedHit[] = [];
+  let termsSearched = 0;
+  let truncated = false;
+
+  const operational = session.task.operational;
+  const sets = operational?.keyword_sets ?? {};
+
+  outer: for (const setId of keywordSetIds) {
+    const set = sets[setId];
+    if (!set) { missing.push(setId); continue; }
+    consulted.push(setId);
+    const terms = Array.isArray(set.terms) ? set.terms : [];
+    for (const term of terms) {
+      if (typeof term !== "string" || term.length === 0) continue;
+      termsSearched++;
+      const result = await searchNotesTool(session, {
+        keyword: term,
+        max_matches: PREFETCH_MAX_HITS_PER_TERM,
+      });
+      if (result.isError) continue;
+      let parsed: { matches?: Array<{ filename: string; offset: number; snippet: string }> } = {};
+      try { parsed = JSON.parse(result.content[0]?.text ?? "{}"); } catch { continue; }
+      for (const m of parsed.matches ?? []) {
+        if (hits.length >= PREFETCH_MAX_TOTAL_HITS) { truncated = true; break outer; }
+        const key = `${m.filename}@${m.offset}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        hits.push({ term, filename: m.filename, offset: m.offset, snippet: m.snippet });
+      }
+    }
+  }
+
+  return {
+    keyword_sets_consulted: consulted,
+    keyword_sets_missing: missing,
+    terms_searched: termsSearched,
+    total_hits: hits.length,
+    hits,
+    truncated,
+  };
+}
+
 export const readCriterionArgsSchema = z.object({
   field_id: z.string(),
 });
@@ -896,10 +1117,18 @@ export async function readCriterionTool(
       };
     }
     const content = fs.readFileSync(fp, "utf8");
+    const refs = parseCriterionKeywordSetRefs(content);
+    const payload: Record<string, unknown> = {
+      ok: true, field_id: args.field_id, content,
+    };
+    if (refs.length > 0) {
+      payload.pre_retrieved_evidence = await prefetchKeywordHits(session, refs);
+    }
+    // Record that the agent has read this criterion. The `set_field_assessment`
+    // gate consults this set for criteria that declare `uses.keyword_sets`.
+    (session.readCriterionIds ??= new Set()).add(args.field_id);
     return {
-      content: [{ type: "text", text: JSON.stringify({
-        ok: true, field_id: args.field_id, content,
-      }) }],
+      content: [{ type: "text", text: JSON.stringify(payload) }],
     };
   } catch (e) {
     return {
@@ -929,8 +1158,17 @@ export async function readNotesTool(
 ): Promise<CallToolResult> {
   const per = args.max_chars_per_note ?? READ_NOTE_DEFAULT_MAX;
   const results: Array<Record<string, unknown>> = [];
+  // Validate per-entry against list_notes before touching the filesystem.
+  // Same unknown_note refusal as readNoteTool; per-entry so a mix of real
+  // and fabricated names returns real notes for the real ones and a clear
+  // refusal for the fabricated ones.
+  const known = knownNoteFilenames(session);
   for (const raw of args.filenames) {
     const filename = raw.endsWith(".txt") ? raw : `${raw}.txt`;
+    if (known.size > 0 && !known.has(filename)) {
+      results.push({ filename, ...unknownNoteRefusal(filename) });
+      continue;
+    }
     try {
       const content = readNoteFn(session.patientId, filename);
       const total = content.length;
@@ -962,6 +1200,55 @@ export const readCriteriaArgsSchema = z.object({
 });
 export type ReadCriteriaArgs = z.infer<typeof readCriteriaArgsSchema>;
 
+// Extract a compact header (prompt + answer_schema + uses.keyword_sets) from
+// a criterion markdown's YAML frontmatter. Returns {} when frontmatter is
+// missing or malformed — the agent still gets field_id back.
+function parseCriterionHeader(markdown: string): {
+  prompt?: string;
+  answer_schema?: unknown;
+  keyword_sets_declared?: string[];
+} {
+  const m = FRONTMATTER_RE.exec(markdown);
+  if (!m) return {};
+  let fm: unknown;
+  try { fm = parseYaml(m[1]); } catch { return {}; }
+  if (!fm || typeof fm !== "object") return {};
+  const f = fm as Record<string, unknown>;
+  const out: {
+    prompt?: string;
+    answer_schema?: unknown;
+    keyword_sets_declared?: string[];
+  } = {};
+  if (typeof f.prompt === "string") out.prompt = f.prompt;
+  if (f.answer_schema !== undefined) out.answer_schema = f.answer_schema;
+  const uses = f.uses;
+  if (uses && typeof uses === "object") {
+    const ks = (uses as { keyword_sets?: unknown }).keyword_sets;
+    if (Array.isArray(ks)) {
+      const ids = ks.filter((x): x is string => typeof x === "string" && x.length > 0);
+      if (ids.length > 0) out.keyword_sets_declared = ids;
+    }
+  }
+  return out;
+}
+
+// `read_criteria` returns a COMPACT index only: field_id + prompt +
+// answer_schema + which keyword_sets will fire on read_criterion. It does
+// NOT return the criterion body and does NOT run the keyword-set prefetch.
+//
+// Why: the full body + full prefetch for N criteria blew past deepagents'
+// per-tool-result size threshold. deepagents then offloaded the result to
+// `/large_tool_results/<id>`, embedded a pointer in the transcript, and the
+// agent read that file with offset=0 limit=100 in a loop until it hit the
+// graph recursion limit. For the ACTS rubric (29 criteria) this was a hard
+// fail: zero criterion bodies and zero prefetched evidence reached the model.
+// Skipping prefetch in the batch path is also a big perf win — it drops the
+// ~1,160 wasted search_notes calls per rubric bootstrap.
+//
+// Agent flow after this change:
+//   1. list_criteria / read_criteria  → plan which fields to answer
+//   2. read_criterion(field_id)       → full body + pre_retrieved_evidence
+//   3. set_field_assessment           → using hits from step 2
 export async function readCriteriaTool(
   session: McpSession,
   args: ReadCriteriaArgs,
@@ -979,14 +1266,19 @@ export async function readCriteriaTool(
       continue;
     }
     try {
-      results.push({ field_id, content: fs.readFileSync(fp, "utf8") });
+      const content = fs.readFileSync(fp, "utf8");
+      const header = parseCriterionHeader(content);
+      results.push({ field_id, ...header });
     } catch (e) {
       results.push({ field_id, ok: false, error: (e as Error).message });
     }
   }
   return {
     content: [{ type: "text", text: JSON.stringify({
-      ok: true, count: results.length, criteria: results,
+      ok: true,
+      count: results.length,
+      criteria: results,
+      guidance: "Call read_criterion(field_id) to get the full extraction guidance for one criterion and its pre-retrieved evidence hits.",
     }) }],
   };
 }
