@@ -53,6 +53,11 @@ interface AdherenceStateView {
    *  legacy period-only states (no rule_events at all) are unaffected. */
   rule_events?: AdherenceStateViewRuleEvent[];
   validated_events?: string[];
+  /** Who seeded `rule_events`. "blind-seed-route" is written only by the
+   *  blind gold-collection seed (adherence-routes seed-events); an agent run
+   *  stamps "runner". It is how this pure function tells a blind session
+   *  from a reviewer who simply saved the events first. */
+  rule_events_provenance?: { seeded_by?: string };
 }
 
 /** Mirrors EventTimeline.isAnchoredEvent (client) — an event needs a valid
@@ -83,12 +88,9 @@ function isAnchoredEvent(e: AdherenceStateViewRuleEvent): boolean {
  * would sit at `in_progress` forever and the anti-clobber "never re-import
  * over an already-validated patient" guard (App.tsx) would never engage.
  *
- * Fix: `validated_questions` and `validated_rules` BOTH being empty is used
- * as the signal for "this is the blind-gold shape" (there is no session
- * context available to this pure function — it only sees `state` +
- * `framework`). When that shape holds AND every anchored event is
- * validated, completion is satisfied on the events axis alone,
- * independent of framework.questionIds/ruleIds. This does NOT weaken the
+ * Fix: the events axis alone completes a patient ONLY when the state was
+ * seeded by the blind route (`rule_events_provenance.seeded_by ===
+ * "blind-seed-route"`), the one place that stamp is written. This does NOT weaken the
  * normal (non-blind) path below it: a session that has validated ANY
  * question or rule falls through to the original three-axis check, which
  * NOW also requires eventsDone (tightened by the events axis added above) —
@@ -96,15 +98,12 @@ function isAnchoredEvent(e: AdherenceStateViewRuleEvent): boolean {
  * anchored event still unvalidated stays `in_progress`, not
  * `reviewer_validated` (pinned by a regression test).
  *
- * Known accepted edge case: nothing here distinguishes "a genuinely blind
- * session" from "a non-blind reviewer who validated every event before
- * ever touching the Question framework / Rule verdicts panels" — both
- * produce the same (empty vq, empty vr, full ve) shape and both complete
- * via this path. The question-framework panel isn't required by the UI
- * before saving event answers, so this is a real possibility, not just a
- * theoretical one; it was judged an acceptable tradeoff since the
- * alternative (threading `session.blind` into this pure derivation) adds
- * a dependency this function doesn't otherwise have.
+ * This used to key on "validated_questions and validated_rules both empty",
+ * which a non-blind reviewer also produces by saving every event before
+ * touching the Question framework or the Rule verdicts: the patient then
+ * read `reviewer_validated` — and entered the exported gold — with every
+ * period question and every rule unreviewed (reproduced 2026-12-22 on the
+ * released code: 21 events saved, 0 questions, 0 rules → validated).
  */
 export function deriveAdherenceReviewStatus(
   state: AdherenceStateView,
@@ -131,7 +130,8 @@ export function deriveAdherenceReviewStatus(
   // Blind-gold shape: only events are being tracked at all. Complete as
   // soon as every anchored event is validated, regardless of what the
   // real framework's questionIds/ruleIds are.
-  if (vq.size === 0 && vr.size === 0 && anchoredEventIds.length > 0 && eventsDone) {
+  const blindSeeded = state.rule_events_provenance?.seeded_by === "blind-seed-route";
+  if (blindSeeded && vq.size === 0 && vr.size === 0 && anchoredEventIds.length > 0 && eventsDone) {
     return "reviewer_validated";
   }
 

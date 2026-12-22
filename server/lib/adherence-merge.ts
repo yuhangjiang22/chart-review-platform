@@ -31,13 +31,43 @@ import { evaluateAllRuleEvents, type RuleDefinition } from "@chart-review/rule-e
 export function mergeRecomputedVerdicts(
   stored: RuleVerdict[], recomputed: RuleVerdict[], affected: Set<string>,
 ): RuleVerdict[] {
+  const fresh = new Map(recomputed.map((v) => [v.rule_id, v]));
   const held = new Set(stored
     .filter((v) => v.source === "reviewer" && affected.has(v.rule_id))
+    .filter((v) => !acceptanceOvertaken(v, fresh.get(v.rule_id)))
     .map((v) => v.rule_id));
   return [
     ...stored.filter((v) => !affected.has(v.rule_id) || held.has(v.rule_id)),
     ...recomputed.filter((v) => !held.has(v.rule_id)),
   ];
+}
+
+/** An ACCEPTANCE is a reviewer verdict that agreed with the engine when it was
+ *  saved. It records "the engine's result follows from my answers", not a
+ *  judgement of its own — so when the reviewer then changes an answer and the
+ *  engine's result moves, holding the old verdict would freeze a value nobody
+ *  believes any more. That is what happened before this check: accept
+ *  NON_CONCORDANT on "no action plan", correct the answer to true, and the gold
+ *  kept NON_CONCORDANT (reproduced 2026-12-22). An acceptance overtaken this way
+ *  is replaced by the fresh engine verdict and must be confirmed again
+ *  (reopenRules). An OVERRIDE — the reviewer disagreed with the engine — is
+ *  still held, as are reviewer verdicts saved before `engine_at_save` existed. */
+function acceptanceOvertaken(v: RuleVerdict, fresh: RuleVerdict | undefined): boolean {
+  const basis = v.engine_at_save;
+  if (!basis || !fresh) return false;
+  const accepted = basis.verdict === v.verdict && (basis.attribution ?? null) === (v.attribution ?? null);
+  if (!accepted) return false;
+  return fresh.verdict !== basis.verdict || (fresh.attribution ?? null) !== (basis.attribution ?? null);
+}
+
+/** validated_rules after a recomputation: a rule whose reviewer verdict was
+ *  replaced (an overtaken acceptance) is no longer confirmed. The rule-verdict
+ *  route is the only writer of validated_rules and always stores a reviewer
+ *  verdict, so "validated but no longer a reviewer verdict" means exactly that. */
+export function reopenRules(validated: string[] | undefined, verdicts: RuleVerdict[]): string[] | undefined {
+  if (!validated) return validated;
+  const reviewer = new Set(verdicts.filter((v) => v.source === "reviewer").map((v) => v.rule_id));
+  return validated.filter((id) => reviewer.has(id));
 }
 
 /** The slice of a merged review_state this reconciliation reads and rewrites. */
@@ -47,6 +77,7 @@ export interface AdherenceMergedState {
   rule_events?: RuleEvent[];
   rule_rollups?: RuleRollup[];
   adherence_excluded?: boolean;
+  validated_rules?: string[];
 }
 
 /** Make the answers, events, rollups and verdicts of a just-merged state
@@ -95,6 +126,10 @@ export function reconcileAdherenceImport(
   });
 
   const derivedIds = new Set(res.derived_answers.map((a) => a.question_id));
+  const verdicts = mergeRecomputedVerdicts(
+    state.rule_verdicts ?? [], res.rule_verdicts,
+    new Set(res.rule_verdicts.map((v) => v.rule_id)),
+  );
   return {
     ...state,
     question_answers: [
@@ -103,9 +138,7 @@ export function reconcileAdherenceImport(
     ],
     rule_events: reconciledEvents,
     rule_rollups: res.rule_rollups,
-    rule_verdicts: mergeRecomputedVerdicts(
-      state.rule_verdicts ?? [], res.rule_verdicts,
-      new Set(res.rule_verdicts.map((v) => v.rule_id)),
-    ),
+    rule_verdicts: verdicts,
+    ...(state.validated_rules ? { validated_rules: reopenRules(state.validated_rules, verdicts) } : {}),
   };
 }

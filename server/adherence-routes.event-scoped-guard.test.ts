@@ -10,8 +10,8 @@ import { loadAdherenceSkill } from "@chart-review/pipeline-extract-adherence";
 // next to the DERIVED patient-level value with nothing to say which governs.
 
 const route = adherenceRoutes.find((r) => r.pattern.endsWith("/question-answer"))!;
-const call = (question_id: string) => route.handler(
-  { question_id, answer: "well_controlled" }, { headers: {} } as never,
+const call = (question_id: string, answer: unknown = "well_controlled") => route.handler(
+  { question_id, answer }, { headers: {} } as never,
   { patientId: "patient_fake_asthma_01", taskId: "asthma-adherence" },
   new URLSearchParams("session_id=session_does_not_matter"),
 );
@@ -38,7 +38,8 @@ describe("the question-answer route refuses an event-scoped question", () => {
     await expect(call("T1-NoSuchQuestion")).rejects.toMatchObject({ status: 404 });
     // A real period question gets past the guard (it then fails on the missing
     // review state, which is a different error — the point is it is not a 400).
-    await call("T1-SpirometryDate").catch((e: { status?: number }) => {
+    // A valid date: the reviewer answer check would 400 a non-date, correctly.
+    await call("T1-SpirometryDate", "2025-06-01").catch((e: { status?: number }) => {
       expect(e.status).not.toBe(400);
     });
   });

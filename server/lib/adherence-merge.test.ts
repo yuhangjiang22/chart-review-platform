@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mergeRecomputedVerdicts, reconcileAdherenceImport } from "./adherence-merge.js";
+import { mergeRecomputedVerdicts, reconcileAdherenceImport, reopenRules } from "./adherence-merge.js";
 import type { RuleEvent, RuleVerdict } from "@chart-review/platform-types";
 import type { RuleDefinition } from "@chart-review/rule-engine";
 
@@ -173,5 +173,47 @@ describe("reconcileAdherenceImport", () => {
       rule_events: [], rule_rollups: [], rule_verdicts: [],
     };
     expect(reconcileAdherenceImport(merged, [RULE])).toEqual(merged);
+  });
+});
+
+describe("an ACCEPTED verdict follows the engine; an OVERRIDE is held", () => {
+  const rv = (verdict: RuleVerdict["verdict"], extra: Partial<RuleVerdict> = {}): RuleVerdict =>
+    ({ rule_id: "R-T2-WrittenActionPlan", verdict, source: "reviewer", ...extra });
+  const engine = (verdict: RuleVerdict["verdict"], attribution?: RuleVerdict["attribution"]): RuleVerdict =>
+    ({ rule_id: "R-T2-WrittenActionPlan", verdict, attribution, source: "rule_engine" });
+  const affected = new Set(["R-T2-WrittenActionPlan"]);
+
+  it("an acceptance whose engine result moved is replaced and reopened (the 2026-12-22 repro)", () => {
+    const accepted = rv("NON_CONCORDANT", {
+      attribution: "DOCUMENTATION_GAP",
+      engine_at_save: { verdict: "NON_CONCORDANT", attribution: "DOCUMENTATION_GAP" },
+    });
+    const merged = mergeRecomputedVerdicts([accepted], [engine("CONCORDANT")], affected);
+    expect(merged).toEqual([engine("CONCORDANT")]);
+    expect(reopenRules(["R-T2-WrittenActionPlan", "R-other"], [...merged, { rule_id: "R-other", verdict: "CONCORDANT", source: "reviewer" }]))
+      .toEqual(["R-other"]);
+  });
+
+  it("an acceptance whose engine result did not move is kept", () => {
+    const accepted = rv("CONCORDANT", { engine_at_save: { verdict: "CONCORDANT" } });
+    expect(mergeRecomputedVerdicts([accepted], [engine("CONCORDANT")], affected)).toEqual([accepted]);
+  });
+
+  it("an override is held even when the engine result moves", () => {
+    const override = rv("CONCORDANT", { engine_at_save: { verdict: "NON_CONCORDANT", attribution: "DOCUMENTATION_GAP" } });
+    expect(mergeRecomputedVerdicts([override], [engine("EXCLUDED")], affected)).toEqual([override]);
+  });
+
+  it("changing only the cause is an override", () => {
+    const override = rv("NON_CONCORDANT", {
+      attribution: "PATIENT_FACTOR",
+      engine_at_save: { verdict: "NON_CONCORDANT", attribution: "DOCUMENTATION_GAP" },
+    });
+    expect(mergeRecomputedVerdicts([override], [engine("CONCORDANT")], affected)).toEqual([override]);
+  });
+
+  it("a reviewer verdict saved before engine_at_save existed is held, as before", () => {
+    const legacy = rv("NON_CONCORDANT");
+    expect(mergeRecomputedVerdicts([legacy], [engine("CONCORDANT")], affected)).toEqual([legacy]);
   });
 });

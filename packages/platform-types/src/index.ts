@@ -262,6 +262,11 @@ export interface RuleVerdict {
   /** "rule_engine" (deterministic) or "llm_judge" (nuanced). */
   source?: "rule_engine" | "llm_judge" | "reviewer";
   ts?: string;
+  /** Reviewer verdicts only: what the engine computed for this rule at the
+   *  moment the reviewer saved. A reviewer verdict EQUAL to it is an
+   *  acceptance, and follows the engine when later answer edits change the
+   *  engine's result; one that differs is an override, and is held. */
+  engine_at_save?: Pick<RuleVerdict, "verdict" | "attribution">;
 }
 
 /** Where one rule event is anchored in time. */

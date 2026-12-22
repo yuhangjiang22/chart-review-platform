@@ -287,6 +287,12 @@ function writeGuards(opts: {
    *  array, so without this a caller could pair a contradiction across two
    *  entries of one call and neither would see the other. */
   inFlight?: QuestionAnswer[];
+  /** Skip the anchor floor. Set for HUMAN reviewers only (checkReviewerAnswer):
+   *  the floor exists to stop an agent contradicting the structured data, but
+   *  the reviewer is the reference standard and may judge that an ETL-counted
+   *  exacerbation does not qualify — and has no way to cite a note for an
+   *  extra one, which the floor's excess arm demands. */
+  skipAnchorFloor?: boolean;
 }): CallToolResult | null {
   // ANCHOR FLOOR (BLOCKING, and deliberately so — see the note on the OMOP
   // provenance gate in setQuestionAnswer for why this one blocks where that one
@@ -341,20 +347,23 @@ function writeGuards(opts: {
   };
   const windowDays = DATE_WINDOW_DAYS[opts.questionId];
   if (windowDays !== undefined && opts.coerced !== null) {
+    // Whether the answer is a date at all needs no index date, so it is checked
+    // first and always.
+    const raw = String(opts.coerced);
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
+    const asDate = iso ? new Date(`${iso}T00:00:00Z`) : null;
+    if (!asDate || Number.isNaN(asDate.getTime())) {
+      return err(
+        `'${raw}' is not a date. Answer this question with an ISO date `
+        + "(YYYY-MM-DD), or null if no spirometry is documented in the window.",
+        { error_code: "not_a_date", question_id: opts.questionId },
+      );
+    }
     const idx = patientIndexDate(opts.patientId);
-    // Silent when the corpus carries no index_date (hand-authored fixtures):
-    // absent information is not evidence of a bad answer.
+    // The WINDOW check is silent when the corpus carries no index_date
+    // (hand-authored fixtures): absent information is not evidence of a bad
+    // answer.
     if (idx) {
-      const raw = String(opts.coerced);
-      const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null;
-      const asDate = iso ? new Date(`${iso}T00:00:00Z`) : null;
-      if (!asDate || Number.isNaN(asDate.getTime())) {
-        return err(
-          `'${raw}' is not a date. Answer this question with an ISO date `
-          + "(YYYY-MM-DD), or null if no spirometry is documented in the window.",
-          { error_code: "not_a_date", question_id: opts.questionId },
-        );
-      }
       const days = Math.round(
         (new Date(`${idx}T00:00:00Z`).getTime() - asDate.getTime()) / 86_400_000,
       );
@@ -376,7 +385,7 @@ function writeGuards(opts: {
   const ANCHOR_FLOOR: Record<string, string> = {
     "T1-ExacerbationsCount": "exacerbations",
   };
-  const floorList = ANCHOR_FLOOR[opts.questionId];
+  const floorList = opts.skipAnchorFloor ? undefined : ANCHOR_FLOOR[opts.questionId];
   if (floorList) {
     let anchors: Array<{ date?: string }> = [];
     try {
@@ -500,6 +509,37 @@ function writeGuards(opts: {
     }
   }
   return null;
+}
+
+/** The same checks the agent's two write paths run, for an answer a HUMAN
+ *  reviewer saves through the review pane (server/adherence-routes).
+ *
+ *  The pane wrote whatever it was given: a spirometry "date" of "not sure, ask
+ *  Dr. X" was stored and scored CONCORDANT (reproduced 2026-12-22), and
+ *  not_applicable beside "no controller prescribed" went through unchecked. The
+ *  reviewer's answers become the gold the agent is measured against, so a
+ *  malformed one corrupts the measurement in the agent's favour or against it.
+ *
+ *  Runs the type/enum coercion and writeGuards minus the anchor floor (see
+ *  `skipAnchorFloor`). Returns the coerced value, or the reason to refuse. */
+export function checkReviewerAnswer(opts: {
+  patientId: string;
+  state: ReviewState;
+  question: QuestionDefinition;
+  raw: unknown;
+  inFlight?: QuestionAnswer[];
+}): { ok: true; value: QuestionAnswer["answer"] } | { ok: false; message: string; error_code?: string } {
+  const c = coerce(opts.raw, opts.question);
+  if (!c.ok) return { ok: false, message: `${opts.question.question_id} ${c.reject}`, error_code: "invalid_value" };
+  const refused = writeGuards({
+    patientId: opts.patientId, state: opts.state, questionId: opts.question.question_id,
+    coerced: c.value, inFlight: opts.inFlight, skipAnchorFloor: true,
+  });
+  if (refused) {
+    const body = JSON.parse((refused.content[0] as { text: string }).text) as { error?: string; error_code?: string };
+    return { ok: false, message: body.error ?? "refused", error_code: body.error_code };
+  }
+  return { ok: true, value: c.value };
 }
 
 export async function setQuestionAnswer(

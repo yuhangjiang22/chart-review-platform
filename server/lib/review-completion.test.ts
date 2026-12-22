@@ -117,9 +117,17 @@ describe("deriveAdherenceReviewStatus", () => {
   // re-review, Important 2).
   it("a BLIND gold session answering ONLY events (no validated_questions/validated_rules at all, REAL non-empty framework) still reaches reviewer_validated once every anchored event is validated", () => {
     expect(deriveAdherenceReviewStatus(
-      { rule_events: anchoredEvents, validated_events: ["ev1", "ev2"] },
+      { rule_events: anchoredEvents, validated_events: ["ev1", "ev2"], rule_events_provenance: { seeded_by: "blind-seed-route" } },
       fw,
     )).toBe("reviewer_validated");
+  });
+  it("a NON-blind (agent-seeded) state with every event saved but no question or rule validated stays in_progress", () => {
+    for (const prov of [{ seeded_by: "runner" }, undefined]) {
+      expect(deriveAdherenceReviewStatus(
+        { rule_events: anchoredEvents, validated_events: ["ev1", "ev2"], rule_events_provenance: prov },
+        fw,
+      )).toBe("in_progress");
+    }
   });
   it("only some events validated, nothing else touched, REAL non-empty framework → in_progress (not undefined)", () => {
     expect(deriveAdherenceReviewStatus(

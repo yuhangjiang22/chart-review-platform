@@ -62,12 +62,14 @@ import { loadCompiledTask } from "./lib/tasks.js";
 import { readAnchors } from "@chart-review/patients";
 import {
   loadAdherenceSkill, expandEventWorklist, toAnchorEntries, computeWorklistHash,
+  type QuestionDefinition,
 } from "@chart-review/pipeline-extract-adherence";
 import {
   evaluateAllRuleEvents, rulesReadingQid, questionsReadBy, DERIVED_WORST_CONTROL_QID,
 } from "@chart-review/rule-engine";
 import { deriveAdherenceReviewStatus } from "./lib/review-completion.js";
-import { mergeRecomputedVerdicts } from "./lib/adherence-merge.js";
+import { mergeRecomputedVerdicts, reopenRules } from "./lib/adherence-merge.js";
+import { checkReviewerAnswer } from "@chart-review/mcp-core-adherence";
 import { guidelineDir } from "@chart-review/rubric";
 import { computeTaskSha } from "./lib/lock.js";
 import type {
@@ -216,7 +218,7 @@ export const adherenceRoutes: RouteEntry[] = [
         // Resolve tier from the skill so the caller doesn't have to re-send it.
         const skill = loadAdherenceSkill(p.taskId);
         let tier: number | undefined;
-        let def: { question_id: string; event_scoped?: boolean } | undefined;
+        let def: QuestionDefinition | undefined;
         for (const [t, qs] of skill.questions_by_tier) {
           const hit = qs.find((q) => q.question_id === b.question_id);
           if (hit) { tier = t; def = hit; break; }
@@ -255,10 +257,17 @@ export const adherenceRoutes: RouteEntry[] = [
           const qa = state.question_answers ?? [];
           const idx = qa.findIndex((a) => a.question_id === b.question_id);
           const prior = idx >= 0 ? qa[idx] : undefined;
+          // The agent's write-path checks, for the reviewer too.
+          const checked = checkReviewerAnswer({
+            patientId: p.patientId, state, question: def!, raw: b.answer ?? null,
+          });
+          if (!checked.ok) {
+            throw httpErr(400, { ok: false, message: checked.message, error_code: checked.error_code });
+          }
           const patched: QuestionAnswer = {
             question_id: b.question_id!,
             tier: tier!,
-            answer: (b.answer ?? null) as QuestionAnswer["answer"],
+            answer: checked.value,
             // Accepting an answer accepts its basis — see acceptedBasis above.
             ...acceptedBasis({
               prior, body: b,
@@ -311,6 +320,7 @@ export const adherenceRoutes: RouteEntry[] = [
             state.rule_verdicts = mergeRecomputedVerdicts(
               state.rule_verdicts ?? [], res.rule_verdicts, affectedIds,
             );
+            state.validated_rules = reopenRules(state.validated_rules, state.rule_verdicts);
           }
 
           const validated = new Set(state.validated_questions ?? []);
@@ -357,6 +367,16 @@ export const adherenceRoutes: RouteEntry[] = [
           state.task_kind = "adherence";
           const verdicts = state.rule_verdicts ?? [];
           const idx = verdicts.findIndex((v) => v.rule_id === b.rule_id);
+          // What the engine says NOW, so a later answer edit can tell an
+          // acceptance (follows the engine) from an override (held) — see
+          // mergeRecomputedVerdicts. Not computed for an excluded patient: the
+          // runner's blanket EXCLUDED is not something the per-rule pass
+          // reproduces, so there is nothing honest to compare against.
+          const rule = skill.rules.find((r) => r.rule_id === b.rule_id);
+          const engineNow = rule && !(state as { adherence_excluded?: boolean }).adherence_excluded
+            ? evaluateAllRuleEvents([rule], state.question_answers ?? [], state.rule_events ?? [])
+              .rule_verdicts.find((v) => v.rule_id === b.rule_id)
+            : undefined;
           const patched: RuleVerdict = {
             rule_id: b.rule_id!,
             verdict: b.verdict!,
@@ -364,6 +384,7 @@ export const adherenceRoutes: RouteEntry[] = [
             rationale: b.rationale,
             source: "reviewer",
             ts: new Date().toISOString(),
+            ...(engineNow ? { engine_at_save: { verdict: engineNow.verdict, attribution: engineNow.attribution } } : {}),
           };
           if (idx >= 0) verdicts[idx] = patched;
           else verdicts.push(patched);
@@ -408,7 +429,11 @@ export const adherenceRoutes: RouteEntry[] = [
         }
         const skill = loadAdherenceSkill(p.taskId);
         const qTier = new Map<string, number>();
-        for (const [t, qs] of skill.questions_by_tier) for (const q of qs) qTier.set(q.question_id, t);
+        const qDef = new Map<string, QuestionDefinition>();
+        for (const [t, qs] of skill.questions_by_tier) for (const q of qs) {
+          qTier.set(q.question_id, t);
+          qDef.set(q.question_id, q);
+        }
         for (const a of b.answers ?? []) {
           if (!qTier.has(a.question_id)) {
             throw httpErr(404, { ok: false, message: `question ${a.question_id} not found in task ${p.taskId}` });
@@ -426,6 +451,22 @@ export const adherenceRoutes: RouteEntry[] = [
           const idx = events.findIndex((e) => e.event_id === b.event_id);
           if (idx < 0) throw httpErr(404, { ok: false, message: `event ${b.event_id} not found` });
           const ev = { ...events[idx] };
+          // The agent's write-path checks, for the reviewer too. The other
+          // answers of this same save are in flight: a contradiction split
+          // across two of them is still a contradiction.
+          const inFlight = (b.answers ?? []).map((x) => ({
+            question_id: x.question_id, tier: qTier.get(x.question_id)!, answer: x.answer,
+          })) as QuestionAnswer[];
+          for (const a of b.answers ?? []) {
+            const checked = checkReviewerAnswer({
+              patientId: p.patientId, state, question: qDef.get(a.question_id)!, raw: a.answer,
+              inFlight: inFlight.filter((x) => x.question_id !== a.question_id),
+            });
+            if (!checked.ok) {
+              throw httpErr(400, { ok: false, message: checked.message, error_code: checked.error_code });
+            }
+            a.answer = checked.value;
+          }
           for (const a of b.answers ?? []) {
             const priorA = (ev.answers ?? []).find((x) => x.question_id === a.question_id);
             const answers = (ev.answers ?? []).filter((x) => x.question_id !== a.question_id);
@@ -492,6 +533,7 @@ export const adherenceRoutes: RouteEntry[] = [
             state.rule_verdicts = mergeRecomputedVerdicts(
               state.rule_verdicts ?? [], res.rule_verdicts, affectedIds,
             );
+            state.validated_rules = reopenRules(state.validated_rules, state.rule_verdicts);
             if (res.derived_answers.length > 0) {
               const derivedIds = new Set(res.derived_answers.map((a) => a.question_id));
               state.question_answers = [
