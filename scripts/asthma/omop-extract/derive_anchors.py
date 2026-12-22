@@ -531,14 +531,8 @@ def obligation_point_anchors(exacerbations, encounter_anchors, win):
     if point is None:
         return []
     obligation_date = parse_date(point["date"])
-    # The next OUTPATIENT asthma visit. Decision 7 (study lead 2026-09-03): starting
-    # or stepping up a daily controller is an outpatient decision, which is why the
-    # controller rules do not score ED visits. A deadline landing on an ED revisit
-    # judged the obligation at a visit where the rubric says the decision is not
-    # made, and could score a gap at it.
     later = [parse_date(a["date"]) for a in encounter_anchors
-             if parse_date(a["date"]) > obligation_date
-             and (a.get("meta") or {}).get("kind") != "ed"]
+             if parse_date(a["date"]) > obligation_date]
     censored = not later
     deadline = min(later) if later else win[1]
     return [{

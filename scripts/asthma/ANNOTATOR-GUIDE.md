@@ -43,7 +43,7 @@ The events are generated from the structured EHR data, so every reviewer and the
 |---|---|
 | Asthma visit (shown as 'Clinic visit' or 'ED visit') | An asthma-related encounter in the observation window that is not an inpatient stay. Several encounters on one day are one visit. |
 | Steroid course | The start of an oral-steroid course attributable to asthma, in the observation window. A new course starts only more than 14 days after the previous one started. |
-| Controller obligation (shown as 'Controller due' in the Events tab) | The first exacerbation in the window that is the second within 365 days (an exacerbation is an asthma steroid course, ED visit or admission). At most one per patient. Its deadline is the patient's next outpatient asthma visit after that date (a controller is started at an outpatient visit, not in the ED). |
+| Controller obligation (shown as 'Controller due' in the Events tab) | The first exacerbation in the window that is the second within 365 days (an exacerbation is an asthma steroid course, ED visit or admission). At most one per patient. Its deadline is the patient's next asthma visit after that date. |
 
 The pane shows one row (card) per rule per date. A card shows the visit type and date; its questions are shown by ID (hover for the text), and the rule it belongs to is in its tooltip. Each card asks only the questions its rule needs:
 

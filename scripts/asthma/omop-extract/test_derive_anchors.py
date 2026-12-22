@@ -397,26 +397,6 @@ def test_deadline_is_the_next_asthma_visit_after_the_obligation():
     assert pts[0]["meta"]["deadline_censored"] is False
 
 
-def test_deadline_skips_an_ed_revisit():
-    """Decision 7: a controller is started or stepped up at an OUTPATIENT visit,
-    so an ED revisit between the obligation and the next clinic visit is not the
-    deadline."""
-    exac = _exac_on("2025-01-10", "2025-06-10")
-    encs = asthma_encounter_anchors(
-        [_ed("e1", "2025-07-01"), _enc("e2", "2025-08-20")], WIN)
-    pts = obligation_point_anchors(exac, encs, WIN)
-    assert pts[0]["meta"]["deadline"] == "2025-08-20"
-    assert pts[0]["meta"]["deadline_censored"] is False
-
-
-def test_only_ed_revisits_after_the_obligation_censor_the_deadline():
-    exac = _exac_on("2025-01-10", "2025-06-10")
-    encs = asthma_encounter_anchors([_ed("e1", "2025-07-01")], WIN)
-    pts = obligation_point_anchors(exac, encs, WIN)
-    assert pts[0]["meta"]["deadline"] == INDEX.isoformat()
-    assert pts[0]["meta"]["deadline_censored"] is True
-
-
 def test_visit_on_the_obligation_date_is_not_the_deadline():
     """The obligation-day visit is an opportunity to start the controller, so
     it must not also be the deadline — that would give a zero-length window."""
