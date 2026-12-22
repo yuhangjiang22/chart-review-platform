@@ -29,19 +29,25 @@ export function daysBefore(indexDate: string | undefined, date: string | undefin
   return String(Math.round((a - b) / 86_400_000));
 }
 
-/** Stored not-evaluable reasons are prose, and a reviewer may author their own.
- *  Only the ENGINE's own strings map to a code; anything else becomes
- *  `reviewer_authored` and its text is dropped — a human sentence explaining why
- *  a patient could not be judged is exactly where a patient detail ends up. */
+/** Stored not-evaluable reasons are prose, and a reviewer or the agent may author
+ *  their own. Only the ENGINE's own strings map to a code; anything else becomes
+ *  `reviewer_authored` or `agent_authored` and its text is dropped — a sentence
+ *  explaining why a patient could not be judged is exactly where a patient
+ *  detail ends up.
+ *
+ *  `source` says who wrote the row. Without it every authored reason was coded
+ *  reviewer_authored, including the agent's own in a deploy run, where no
+ *  reviewer exists. */
 export function reasonCode(
-  censoredReason: string | undefined, reason: string | undefined,
+  censoredReason: string | undefined, reason: string | undefined, source?: string,
 ): string {
   if (!reason) return "";
   if (reason === ENGINE_NOT_EVALUABLE_REASON) return "not_applicable";
   if (reason === ENGINE_UNANSWERED_REASON) return "unanswered_event";
   if (reason.startsWith(ENGINE_PERIOD_UNANSWERED_REASON)) return "unanswered_question";
   if (censoredReason && reason === censoredReason) return "censored";
-  return "reviewer_authored";
+  // Only a row the reviewer saved is the reviewer's; anything else was the agent's.
+  return source === "reviewer" ? "reviewer_authored" : "agent_authored";
 }
 
 /** An answer may leave as: a boolean, a finite number, a value the question's own
@@ -60,7 +66,10 @@ export function safeAnswer(
   if (enums?.has(value)) return value;
   if (DATE_RE.test(value)) {
     const d = daysBefore(indexDate, value);
-    return d === "" ? "[dropped:date]" : `days_before_index=${d}`;
+    // Counted like every other drop: this one used to leave dropped_values at
+    // 0 while the answer left as a marker.
+    if (d === "") { onDrop("date with no index date to measure it from"); return "[dropped:date]"; }
+    return `days_before_index=${d}`;
   }
   if (/^-?\d+(\.\d+)?$/.test(value)) return value;
   onDrop(`unlisted value for a string answer (${value.length} chars)`);

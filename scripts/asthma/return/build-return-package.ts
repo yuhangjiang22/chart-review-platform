@@ -39,7 +39,7 @@ import { DERIVED_WORST_CONTROL_QID } from "@chart-review/rule-engine";
 import {
   daysBefore, reasonCode, safeAnswer, safeColumn, scanForLeaks, MAX_CELL_CHARS,
 } from "./redact.js";
-import { PLATFORM_ROOT } from "@chart-review/patients";
+import { PLATFORM_ROOT, patientIndexDate } from "@chart-review/patients";
 
 // ── argv ────────────────────────────────────────────────────────────────────
 
@@ -135,10 +135,12 @@ function runsRoot(): string {
 function readJson<T>(fp: string): T | null {
   try { return JSON.parse(fs.readFileSync(fp, "utf8")) as T; } catch { return null; }
 }
+// Through the patients package, which honours CHART_REVIEW_CORPUS_ROOT. This
+// used to read PLATFORM_ROOT/corpus/patients directly, so wherever the corpus
+// lives elsewhere (the shipped Dockerfile puts it at /data/corpus) every
+// days_before_index was blank and every date answer was dropped.
 function indexDateOf(patientId: string): string | undefined {
-  const meta = readJson<{ index_date?: string }>(
-    path.join(PLATFORM_ROOT, "corpus", "patients", patientId, "meta.json"));
-  return meta?.index_date?.slice(0, 10);
+  return patientIndexDate(patientId);
 }
 
 function collect(args: Args): PatientResult[] {
@@ -259,7 +261,7 @@ function main(): void {
         evaluable: e.evaluable === false ? "false" : "true",
         reason_code: reasonCode(
           (ruleById.get(e.rule_id) as { event_censored_reason?: string } | undefined)?.event_censored_reason,
-          e.evaluable_reason),
+          e.evaluable_reason, e.source),
         verdict: e.verdict ?? "", attribution: e.attribution ?? "",
       });
     }

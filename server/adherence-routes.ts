@@ -69,7 +69,10 @@ import {
   isReviewerStrike,
 } from "@chart-review/rule-engine";
 import { deriveAdherenceReviewStatus } from "./lib/review-completion.js";
-import { mergeRecomputedVerdicts, reopenRules, applyEligibilityGate, eligibilityGateCloses, type GatedState } from "./lib/adherence-merge.js";
+import {
+  mergeRecomputedVerdicts, reopenRules, applyEligibilityGate, eligibilityGateCloses,
+  reopenContradictedQuestions, type GatedState,
+} from "./lib/adherence-merge.js";
 import { checkReviewerAnswer } from "@chart-review/mcp-core-adherence";
 import { guidelineDir, resolveRubricRoot, baselineRubricRoot } from "@chart-review/rubric";
 import { computeTaskSha } from "./lib/lock.js";
@@ -586,22 +589,7 @@ export const adherenceRoutes: RouteEntry[] = [
           // Keep an ineligible patient excluded: the recomputation above knows
           // nothing of the eligibility gate.
           applyEligibilityGate(state as unknown as GatedState, skill.rules);
-          // "not_indicated" is checked when it is SAVED (writeGuards), but an
-          // event edited afterwards can make the worst control level contradict
-          // it — the pair the guard forbids then sat in the gold, the referral
-          // rule EXCLUDED, and the patient still completed (reproduced
-          // 2026-12-22). Reopen the question instead: it must be answered again,
-          // and the guard explains why not_indicated no longer fits.
-          {
-            const qa = state.question_answers ?? [];
-            const referral = qa.find((a) => a.question_id === "T2-SpecialtyReferral");
-            const worst = qa.find((a) => a.question_id === DERIVED_WORST_CONTROL_QID)?.answer;
-            if (referral?.answer === "not_indicated"
-                && (worst === "not_well_controlled" || worst === "very_poorly_controlled")) {
-              state.validated_questions = (state.validated_questions ?? [])
-                .filter((q) => q !== "T2-SpecialtyReferral");
-            }
-          }
+          reopenContradictedQuestions(state as unknown as GatedState);
           const validated = new Set(state.validated_events ?? []);
           validated.add(b.event_id!);
           state.validated_events = [...validated];

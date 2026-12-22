@@ -32,7 +32,10 @@ describe("safeAnswer — only declared shapes leave", () => {
   it("drops a date it cannot anchor rather than emitting it", () => {
     // No index date means no interval — and the calendar date must not fall
     // through to the file just because the conversion failed.
+    drops.length = 0;
     expect(safeAnswer("2025-12-16", undefined, undefined, onDrop)).toBe("[dropped:date]");
+    // ...and it is counted, so run.json's dropped_values is not 0 for it.
+    expect(drops).toHaveLength(1);
   });
 
   it("drops free prose committed where a value belongs, and reports it", () => {
@@ -67,8 +70,13 @@ describe("reasonCode — only the engine's own reasons keep their meaning", () =
   });
 
   it("a reviewer's own sentence becomes a code and loses its text", () => {
-    const out = reasonCode(undefined, "mother says the inhaler was left at [a relative]'s house on 2025-12-16");
+    const out = reasonCode(undefined, "mother says the inhaler was left at [a relative]'s house on 2025-12-16", "reviewer");
     expect(out).toBe("reviewer_authored");
+  });
+
+  it("the agent's own sentence is coded as the agent's — a deploy run has no reviewer", () => {
+    expect(reasonCode(undefined, "no visit note found for this date", "agent")).toBe("agent_authored");
+    expect(reasonCode(undefined, "no visit note found for this date")).toBe("agent_authored");
   });
 
   it("no reason stays empty", () => {

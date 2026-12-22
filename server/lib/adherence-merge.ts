@@ -171,6 +171,7 @@ export function eligibilityGateCloses(rules: RuleDefinition[], answers: Question
 /** The slice of a review_state the eligibility gate rewrites. */
 export interface GatedState extends AdherenceMergedState {
   validated_rules?: string[];
+  validated_questions?: string[];
 }
 
 /** Re-apply the eligibility gate after any edit, in place.
@@ -233,4 +234,35 @@ export function applyEligibilityGate(state: GatedState, rules: RuleDefinition[])
     return true;
   }
   return false;
+}
+
+/** Two period answers are checked against the event rows when they are SAVED
+ *  (mcp-core-adherence writeGuards) — but a row edited afterwards can create the
+ *  very pair the guard forbids, and nothing looked again: the contradiction sat
+ *  in the gold and the patient still completed. After an event edit, reopen the
+ *  question instead, so it must be answered again and the guard explains why
+ *  the old answer no longer fits.
+ *
+ *  - T2-SpecialtyReferral = not_indicated, with a worst control level that is
+ *    not well controlled (reproduced 2026-12-22).
+ *  - T2-ContraindicationDocumented = not_applicable ("no gap to explain"), with
+ *    a row that owes a controller and has none: the engine scores the row
+ *    (evaluable) and it says no controller was prescribed. */
+export function reopenContradictedQuestions(state: GatedState): string[] {
+  const qa = state.question_answers ?? [];
+  const reopened: string[] = [];
+  const referral = qa.find((a) => a.question_id === "T2-SpecialtyReferral");
+  const worst = qa.find((a) => a.question_id === DERIVED_WORST_CONTROL_QID)?.answer;
+  if (referral?.answer === "not_indicated"
+      && (worst === "not_well_controlled" || worst === "very_poorly_controlled")) {
+    reopened.push("T2-SpecialtyReferral");
+  }
+  const contra = qa.find((a) => a.question_id === "T2-ContraindicationDocumented");
+  const owedAndMissing = (state.rule_events ?? []).some((e) => e.evaluable !== false
+    && (e.answers ?? []).some((a) => a.question_id === "T1-ControllerPrescribed" && a.answer === false));
+  if (contra?.answer === "not_applicable" && owedAndMissing) reopened.push("T2-ContraindicationDocumented");
+  if (reopened.length > 0 && state.validated_questions) {
+    state.validated_questions = state.validated_questions.filter((q) => !reopened.includes(q));
+  }
+  return reopened;
 }

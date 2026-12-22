@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { mergeRecomputedVerdicts, reconcileAdherenceImport, reopenRules, applyEligibilityGate } from "./adherence-merge.js";
+import {
+  mergeRecomputedVerdicts, reconcileAdherenceImport, reopenRules, applyEligibilityGate,
+  reopenContradictedQuestions,
+} from "./adherence-merge.js";
 import { loadAdherenceSkill } from "@chart-review/pipeline-extract-adherence";
 import type { QuestionAnswer, RuleEvent, RuleVerdict } from "@chart-review/platform-types";
 import type { RuleDefinition } from "@chart-review/rule-engine";
@@ -257,5 +260,45 @@ describe("the eligibility gate follows the reviewer's answers (2026-12-22 repro)
       rule_verdicts: scored(), rule_events: [], rule_rollups: [] };
     expect(applyEligibilityGate(state, skill.rules)).toBe(false);
     expect(state.rule_verdicts.every((v) => v.verdict === "CONCORDANT")).toBe(true);
+  });
+});
+
+describe("an answer an event edit has contradicted is reopened", () => {
+  const A = (question_id: string, answer: QuestionAnswer["answer"]): QuestionAnswer =>
+    ({ question_id, tier: 2, answer, source: "reviewer" });
+  const row = (evaluable: boolean, prescribed: boolean): RuleEvent => ({
+    event_id: `e-${evaluable}-${prescribed}`, rule_id: "R-T1-ControllerAtUncontrolledVisit",
+    anchor: { type: "asthma_encounters", date: "2026-01-10" }, evaluable,
+    answers: [{ question_id: "T1-ControllerPrescribed", tier: 1, answer: prescribed }],
+  }) as RuleEvent;
+
+  it("not_applicable beside a row that owes a controller and has none", () => {
+    const state = {
+      question_answers: [A("T2-ContraindicationDocumented", "not_applicable")],
+      rule_events: [row(true, false)],
+      validated_questions: ["T2-ContraindicationDocumented", "T2-WrittenActionPlan"],
+    };
+    expect(reopenContradictedQuestions(state)).toEqual(["T2-ContraindicationDocumented"]);
+    expect(state.validated_questions).toEqual(["T2-WrittenActionPlan"]);
+  });
+
+  it("not_applicable stays when the only 'no controller' is on a row that owed none", () => {
+    const state = {
+      question_answers: [A("T2-ContraindicationDocumented", "not_applicable")],
+      rule_events: [row(false, false), row(true, true)],
+      validated_questions: ["T2-ContraindicationDocumented"],
+    };
+    expect(reopenContradictedQuestions(state)).toEqual([]);
+    expect(state.validated_questions).toEqual(["T2-ContraindicationDocumented"]);
+  });
+
+  it("not_indicated beside a worst control level that is not well controlled", () => {
+    const state = {
+      question_answers: [A("T2-SpecialtyReferral", "not_indicated"),
+        { question_id: "T1-WorstControlLevel", tier: 1, answer: "very_poorly_controlled", source: "derived" as const }],
+      rule_events: [], validated_questions: ["T2-SpecialtyReferral"],
+    };
+    expect(reopenContradictedQuestions(state)).toEqual(["T2-SpecialtyReferral"]);
+    expect(state.validated_questions).toEqual([]);
   });
 });
