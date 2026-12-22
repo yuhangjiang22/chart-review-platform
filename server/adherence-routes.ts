@@ -66,9 +66,10 @@ import {
 } from "@chart-review/pipeline-extract-adherence";
 import {
   evaluateAllRuleEvents, rulesReadingQid, questionsReadBy, DERIVED_WORST_CONTROL_QID,
+  isReviewerStrike,
 } from "@chart-review/rule-engine";
 import { deriveAdherenceReviewStatus } from "./lib/review-completion.js";
-import { mergeRecomputedVerdicts, reopenRules } from "./lib/adherence-merge.js";
+import { mergeRecomputedVerdicts, reopenRules, applyEligibilityGate, eligibilityGateCloses, type GatedState } from "./lib/adherence-merge.js";
 import { checkReviewerAnswer } from "@chart-review/mcp-core-adherence";
 import { guidelineDir } from "@chart-review/rubric";
 import { computeTaskSha } from "./lib/lock.js";
@@ -322,6 +323,8 @@ export const adherenceRoutes: RouteEntry[] = [
             );
             state.validated_rules = reopenRules(state.validated_rules, state.rule_verdicts);
           }
+          // An eligibility answer decides every rule, not just its readers.
+          applyEligibilityGate(state as unknown as GatedState, skill.rules);
 
           const validated = new Set(state.validated_questions ?? []);
           validated.add(b.question_id!);
@@ -369,14 +372,14 @@ export const adherenceRoutes: RouteEntry[] = [
           const idx = verdicts.findIndex((v) => v.rule_id === b.rule_id);
           // What the engine says NOW, so a later answer edit can tell an
           // acceptance (follows the engine) from an override (held) — see
-          // mergeRecomputedVerdicts. Not computed for an excluded patient: the
-          // runner's blanket EXCLUDED is not something the per-rule pass
-          // reproduces, so there is nothing honest to compare against.
+          // mergeRecomputedVerdicts. For an ineligible patient that is
+          // EXCLUDED on every rule (applyEligibilityGate).
           const rule = skill.rules.find((r) => r.rule_id === b.rule_id);
-          const engineNow = rule && !(state as { adherence_excluded?: boolean }).adherence_excluded
-            ? evaluateAllRuleEvents([rule], state.question_answers ?? [], state.rule_events ?? [])
-              .rule_verdicts.find((v) => v.rule_id === b.rule_id)
-            : undefined;
+          const engineNow: Pick<RuleVerdict, "verdict" | "attribution"> | undefined = !rule ? undefined
+            : eligibilityGateCloses(skill.rules, state.question_answers ?? [])
+              ? { verdict: "EXCLUDED" }
+              : evaluateAllRuleEvents([rule], state.question_answers ?? [], state.rule_events ?? [])
+                .rule_verdicts.find((v) => v.rule_id === b.rule_id);
           const patched: RuleVerdict = {
             rule_id: b.rule_id!,
             verdict: b.verdict!,
@@ -489,9 +492,29 @@ export const adherenceRoutes: RouteEntry[] = [
             });
             ev.answers = answers;
           }
-          if (b.evaluable !== undefined) {
-            ev.evaluable = b.evaluable;
-            ev.evaluable_reason = b.evaluable === false ? b.evaluable_reason : undefined;
+          // Not evaluable: only the REVIEWER'S OWN strike is recorded as one.
+          // A save that sends back the engine's own ruling for the row (the pane
+          // shows gated and censored rows as not evaluable, with the engine's
+          // reason) changes nothing — recording it as a strike dropped those rows'
+          // control levels from T1-WorstControlLevel (see isReviewerStrike).
+          if (b.evaluable === false) {
+            const rowRule = skill.rules.find((r) => r.rule_id === ev.rule_id);
+            const engineReasons = new Set(
+              [rowRule?.event_censored_reason].filter((x): x is string => typeof x === "string"));
+            const echoesEngine = ev.evaluable === false && ev.reviewer_not_evaluable !== true
+              && b.evaluable_reason === ev.evaluable_reason
+              && !isReviewerStrike({ ...ev, source: "reviewer", reviewer_not_evaluable: undefined }, engineReasons);
+            if (!echoesEngine) {
+              ev.evaluable = false;
+              ev.evaluable_reason = b.evaluable_reason;
+              ev.reviewer_not_evaluable = true;
+            }
+          } else if (b.evaluable === true) {
+            // Un-striking. If the engine's gate rules the row out, the
+            // recomputation below marks it again — as the engine's, not a strike.
+            ev.evaluable = true;
+            ev.evaluable_reason = undefined;
+            ev.reviewer_not_evaluable = false;
           }
           ev.source = "reviewer";
           ev.ts = new Date().toISOString();
@@ -544,6 +567,9 @@ export const adherenceRoutes: RouteEntry[] = [
           } else {
             state.rule_events = events;
           }
+          // Keep an ineligible patient excluded: the recomputation above knows
+          // nothing of the eligibility gate.
+          applyEligibilityGate(state as unknown as GatedState, skill.rules);
           const validated = new Set(state.validated_events ?? []);
           validated.add(b.event_id!);
           state.validated_events = [...validated];

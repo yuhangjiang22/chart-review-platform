@@ -909,11 +909,38 @@ const CONTROL_LEVEL_SEVERITY: Record<string, number> = {
  *  real judgment point", which applies to its annotation too. An engine sentinel
  *  says only "this rule does not reach this visit", which says nothing about
  *  whether the visit was observed. */
-export function deriveWorstControlLevel(events: RuleEvent[]): string | null {
+/** Did a REVIEWER strike this row? `reviewer_not_evaluable` says so directly
+ *  (written by the event-verdict route from v0.6.4 on).
+ *
+ *  It replaces "evaluable === false && source === reviewer", which could not
+ *  tell a strike from a reviewer merely SAVING a row the engine had ruled out:
+ *  the pane pre-ticked Not evaluable on such rows with the engine's reason, the
+ *  save stamped them reviewer-sourced, and their control level dropped out of
+ *  the worst — reproduced 2026-12-22, an ED visit judged not well controlled
+ *  whose three rows were all gated or censored: Save on every row, nothing
+ *  changed, and the comorbidity rule went NON_CONCORDANT -> EXCLUDED.
+ *
+ *  Rows saved before the flag existed fall back to the old reading, minus the
+ *  reasons the engine itself writes: those are gate or censor sentinels, never a
+ *  reviewer's words. */
+export function isReviewerStrike(e: RuleEvent, engineReasons: ReadonlySet<string> = new Set()): boolean {
+  if (e.reviewer_not_evaluable !== undefined) return e.reviewer_not_evaluable === true;
+  if (e.evaluable !== false || e.source !== "reviewer") return false;
+  const r = e.evaluable_reason ?? "";
+  return !(r === ENGINE_NOT_EVALUABLE_REASON || r === ENGINE_UNANSWERED_REASON
+    || r.startsWith(ENGINE_PERIOD_UNANSWERED_REASON) || engineReasons.has(r));
+}
+
+export function deriveWorstControlLevel(
+  events: RuleEvent[],
+  /** Reasons the engine itself writes beyond the generic ones — the rules'
+   *  `event_censored_reason`s. Only consulted for legacy rows (see isReviewerStrike). */
+  engineReasons: ReadonlySet<string> = new Set(),
+): string | null {
   let worst: string | null = null;
   let severity = 0;
   for (const e of events) {
-    if (e.evaluable === false && e.source === "reviewer") continue;
+    if (isReviewerStrike(e, engineReasons)) continue;
     for (const a of e.answers ?? []) {
       if (a.question_id !== CONTROL_LEVEL_QID) continue;
       const s = CONTROL_LEVEL_SEVERITY[String(a.answer)];
@@ -931,9 +958,10 @@ export function deriveWorstControlLevel(events: RuleEvent[]): string | null {
 export function withDerivedAnswers(
   patientAnswers: QuestionAnswer[],
   events: RuleEvent[],
+  engineReasons: ReadonlySet<string> = new Set(),
 ): QuestionAnswer[] {
   const out = patientAnswers.filter((a) => a.question_id !== DERIVED_WORST_CONTROL_QID);
-  const worst = deriveWorstControlLevel(events);
+  const worst = deriveWorstControlLevel(events, engineReasons);
   if (worst !== null) {
     out.push({
       question_id: DERIVED_WORST_CONTROL_QID,
@@ -1180,7 +1208,9 @@ export function evaluateAllRuleEvents(
   // one (see DERIVED_WORST_CONTROL_QID), and it is computed from ALL the events
   // in this pass — so a caller re-evaluating a single rule must still hand in
   // the patient's full event list, not just that rule's.
-  const answers = withDerivedAnswers(patientAnswers, events);
+  const answers = withDerivedAnswers(patientAnswers, events, new Set(
+    rules.map((r) => r.event_censored_reason).filter((x): x is string => typeof x === "string"),
+  ));
   const derivedAnswers = answers.filter((a) => a.source === "derived");
   const byRule = new Map<string, RuleEvent[]>();
   for (const e of events) {

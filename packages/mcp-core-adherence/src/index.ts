@@ -490,9 +490,17 @@ function writeGuards(opts: {
   if (opts.questionId === "T2-ContraindicationDocumented" && opts.coerced === "not_applicable") {
     const saysNoController = (a: { question_id: string; answer?: unknown }) =>
       a.question_id === "T1-ControllerPrescribed" && a.answer === false;
+    // Only a row where a controller was OWED is a gap: the engine marks the
+    // rest not evaluable (a well-controlled visit, an ED visit, a censored
+    // deadline). Counting every row refused the correct not_applicable for a
+    // patient with no gap at all, whose only "no controller" sat on a
+    // well-controlled visit (reproduced 2026-12-22) — and forced a reviewer to
+    // file a gap that does not exist. A row not yet evaluated (evaluable unset)
+    // still counts, as before.
     const controllerSaidNo =
       (opts.state.rule_events ?? []).some(
-        (e: { answers?: QuestionAnswer[] }) => (e.answers ?? []).some(saysNoController))
+        (e: { answers?: QuestionAnswer[]; evaluable?: boolean }) =>
+          e.evaluable !== false && (e.answers ?? []).some(saysNoController))
       || (opts.state.question_answers ?? []).some(saysNoController)
       || (opts.inFlight ?? []).some(saysNoController);
     if (controllerSaidNo) {

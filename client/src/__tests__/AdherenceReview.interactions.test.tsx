@@ -1446,6 +1446,19 @@ describe("Event timeline + per-event validation", () => {
     expect(within(periodRulesSection).queryByText("R-T0-Eligible")).toBeNull();
   });
 
+  it("a row the ENGINE ruled out is not pre-ticked, so an untouched Save does not strike it (2026-12-22 repro)", async () => {
+    const events = RULE_EVENTS.map((e) => e.event_id === "ev_2"
+      ? { ...e, evaluable_reason: "event_evaluable_if not met" } : e);
+    setupMocks({ state: () => stateWithEvents({ rule_events: events }) });
+    renderPane();
+    await waitLoaded();
+    const row = eventRowFor("ev_2");
+    expect((within(row).getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(eventSaveBtn(row));
+    await waitFor(() => expect(postsTo("event-verdict").length).toBe(1));
+    expect(lastPost("event-verdict").body.evaluable).toBe(true);
+  });
+
   it("unchecking 'Not evaluable' posts evaluable:true, undoing a prior mis-marking (C3)", async () => {
     setupMocks({ state: () => stateWithEvents() });
     renderPane();

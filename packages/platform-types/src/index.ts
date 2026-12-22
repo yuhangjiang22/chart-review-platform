@@ -298,6 +298,11 @@ export interface RuleEvent {
   evaluable?: boolean;
   /** Required when evaluable === false. */
   evaluable_reason?: string;
+  /** A REVIEWER struck this row ("Not evaluable", with their own reason).
+   *  Distinct from `evaluable === false`, which the engine also sets for rows
+   *  its applicability or censoring gate rules out — and which a reviewer's
+   *  Save of an untouched row used to turn into an apparent strike. */
+  reviewer_not_evaluable?: boolean;
   /** Event-scoped answers; they SHADOW patient-level answers with the
    *  same question_id when the rule engine evaluates this event. */
   answers?: QuestionAnswer[];

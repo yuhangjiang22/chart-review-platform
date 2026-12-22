@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { mergeRecomputedVerdicts, reconcileAdherenceImport, reopenRules } from "./adherence-merge.js";
+import { mergeRecomputedVerdicts, reconcileAdherenceImport, reopenRules, applyEligibilityGate } from "./adherence-merge.js";
+import { loadAdherenceSkill } from "@chart-review/pipeline-extract-adherence";
 import type { RuleEvent, RuleVerdict } from "@chart-review/platform-types";
 import type { RuleDefinition } from "@chart-review/rule-engine";
 
@@ -215,5 +216,45 @@ describe("an ACCEPTED verdict follows the engine; an OVERRIDE is held", () => {
   it("a reviewer verdict saved before engine_at_save existed is held, as before", () => {
     const legacy = rv("NON_CONCORDANT");
     expect(mergeRecomputedVerdicts([legacy], [engine("CONCORDANT")], affected)).toEqual([legacy]);
+  });
+});
+
+describe("the eligibility gate follows the reviewer's answers (2026-12-22 repro)", () => {
+  const skill = loadAdherenceSkill("asthma-adherence");
+  const A = (question_id: string, answer: unknown) => ({ question_id, tier: 0, answer, source: "reviewer" as const });
+  const eligible = [A("T0-AsthmaDx", true), A("T0-AgeOk", true), A("T0-LookbackHasNotes", true)];
+  const scored = (): RuleVerdict[] => skill.rules.map((r) => ({ rule_id: r.rule_id, verdict: "CONCORDANT", source: "rule_engine" }));
+
+  it("an ineligible answer makes EVERY rule EXCLUDED, and reopens accepted ones", () => {
+    const state = {
+      question_answers: [A("T0-AsthmaDx", true), A("T0-AgeOk", false), A("T0-LookbackHasNotes", true)],
+      rule_verdicts: scored().map((v) => v.rule_id === "R-T2-WrittenActionPlan"
+        ? { ...v, source: "reviewer" as const, engine_at_save: { verdict: "CONCORDANT" as const } } : v),
+      rule_events: [], rule_rollups: [], validated_rules: ["R-T2-WrittenActionPlan"],
+    };
+    expect(applyEligibilityGate(state, skill.rules)).toBe(true);
+    expect(state.rule_verdicts.every((v) => v.verdict === "EXCLUDED")).toBe(true);
+    expect((state as { adherence_excluded?: boolean }).adherence_excluded).toBe(true);
+    expect(state.validated_rules).toEqual([]);
+  });
+
+  it("an agent-excluded patient the reviewer finds eligible is recomputed", () => {
+    const state = {
+      adherence_excluded: true as boolean | undefined,
+      question_answers: eligible,
+      rule_verdicts: skill.rules.map((r) => ({ rule_id: r.rule_id, verdict: "EXCLUDED" as const, source: "rule_engine" as const })),
+      rule_events: [{ event_id: "R-T2-WrittenActionPlan@window", rule_id: "R-T2-WrittenActionPlan", anchor: { type: "window" } }] as RuleEvent[],
+      rule_rollups: [],
+    };
+    expect(applyEligibilityGate(state, skill.rules)).toBe(true);
+    expect(state.adherence_excluded).toBeUndefined();
+    expect(state.rule_verdicts.find((v) => v.rule_id === "R-T0-Eligible")!.verdict).toBe("CONCORDANT");
+  });
+
+  it("an undecidable gate (an eligibility answer with no value) leaves an eligible patient alone", () => {
+    const state = { question_answers: [A("T0-AsthmaDx", true), A("T0-AgeOk", null), A("T0-LookbackHasNotes", true)],
+      rule_verdicts: scored(), rule_events: [], rule_rollups: [] };
+    expect(applyEligibilityGate(state, skill.rules)).toBe(false);
+    expect(state.rule_verdicts.every((v) => v.verdict === "CONCORDANT")).toBe(true);
   });
 });

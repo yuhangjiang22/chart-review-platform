@@ -9,7 +9,10 @@
 import type {
   QuestionAnswer, RuleEvent, RuleRollup, RuleVerdict,
 } from "@chart-review/platform-types";
-import { evaluateAllRuleEvents, type RuleDefinition } from "@chart-review/rule-engine";
+import {
+  evaluateAllRuleEvents, evaluateRule, compileRule, isAnswered, periodRequiredQuestions,
+  absenceTestedQuestions, type RuleDefinition,
+} from "@chart-review/rule-engine";
 
 /** Fold a recomputation's rule verdicts into the stored ones.
  *
@@ -103,16 +106,21 @@ export interface AdherenceMergedState {
  *  (mergeRecomputedVerdicts), and everything else is consistent by construction.
  *
  *  Two deliberate skips:
- *  - `adherence_excluded` — the runner applies a blanket EXCLUDED to every rule
- *    when the eligibility gate fails, which is not something the per-rule engine
- *    pass reproduces. Recomputing would silently un-exclude the patient.
+ *  - `adherence_excluded` — the engine pass alone would un-exclude the patient;
+ *    the eligibility gate (applyEligibilityGate) is re-applied instead, from the
+ *    merged answers, so a reviewer's eligibility correction still takes effect.
  *  - no `rule_events` — a legacy or period-only draft carries no event-level
  *    information, and the merge deliberately preserves whatever the state has. */
 export function reconcileAdherenceImport(
   state: AdherenceMergedState, rules: RuleDefinition[],
 ): AdherenceMergedState {
   const events = state.rule_events ?? [];
-  if (state.adherence_excluded || events.length === 0) return state;
+  if (state.adherence_excluded || events.length === 0) {
+    // The merged answers may include a reviewer's eligibility correction.
+    const gated: GatedState = { ...state };
+    applyEligibilityGate(gated, rules);
+    return gated;
+  }
 
   const answers = state.question_answers ?? [];
   const res = evaluateAllRuleEvents(rules, answers, events);
@@ -130,7 +138,7 @@ export function reconcileAdherenceImport(
     state.rule_verdicts ?? [], res.rule_verdicts,
     new Set(res.rule_verdicts.map((v) => v.rule_id)),
   );
-  return {
+  const out: GatedState = {
     ...state,
     question_answers: [
       ...answers.filter((a) => !derivedIds.has(a.question_id)),
@@ -141,4 +149,88 @@ export function reconcileAdherenceImport(
     rule_verdicts: verdicts,
     ...(state.validated_rules ? { validated_rules: reopenRules(state.validated_rules, verdicts) } : {}),
   };
+  applyEligibilityGate(out, rules);
+  return out;
+}
+
+/** Does the eligibility gate (R-T0-Eligible) CLOSE on these answers? Same test
+ *  the batch runner applies (packages/infra-batch-run runs.ts): only a gate that
+ *  can be decided closes — an eligibility question with no value leaves it open,
+ *  so missing data never silently drops a patient. */
+export function eligibilityGateCloses(rules: RuleDefinition[], answers: QuestionAnswer[]): boolean {
+  const rule = rules.find((r) => r.rule_id === "R-T0-Eligible");
+  if (!rule) return false;
+  const answered = new Set(answers.filter(isAnswered).map((a) => a.question_id));
+  const committed = new Set(answers.map((a) => a.question_id));
+  const undecidable = periodRequiredQuestions(rule).some((q) => !answered.has(q))
+    || absenceTestedQuestions(rule).period.some((q) => !committed.has(q));
+  if (undecidable) return false;
+  return evaluateRule(compileRule(rule), answers).verdict === "EXCLUDED";
+}
+
+/** The slice of a review_state the eligibility gate rewrites. */
+export interface GatedState extends AdherenceMergedState {
+  validated_rules?: string[];
+}
+
+/** Re-apply the eligibility gate after any edit, in place.
+ *
+ *  The batch runner makes an ineligible patient EXCLUDED on every rule and
+ *  event. The reviewer routes recompute only the rules that read the edited
+ *  question, so a reviewer who found the patient ineligible left eleven rules
+ *  still scored, and one who found an agent-excluded patient eligible left them
+ *  all EXCLUDED (reproduced 2026-12-22: T0-AgeOk -> false, 8 rules still
+ *  scored). This runs after every reviewer recomputation:
+ *  - gate closed: every rule, rollup and event verdict becomes EXCLUDED
+ *    (reviewer overrides held, acceptances follow — mergeRecomputedVerdicts);
+ *  - gate reopened on a patient that was excluded: every rule is recomputed.
+ *  Returns true when it changed anything. */
+export function applyEligibilityGate(state: GatedState, rules: RuleDefinition[]): boolean {
+  // No eligibility rule in this rule set: nothing to decide, leave it alone.
+  if (!rules.some((r) => r.rule_id === "R-T0-Eligible")) return false;
+  const closes = eligibilityGateCloses(rules, state.question_answers ?? []);
+  const was = state.adherence_excluded === true;
+  const allIds = new Set(rules.map((r) => r.rule_id));
+  const events = state.rule_events ?? [];
+  if (closes) {
+    const now = new Date().toISOString();
+    const excluded: RuleVerdict[] = rules.map((r) => ({
+      rule_id: r.rule_id, verdict: "EXCLUDED", supporting_questions: r.supporting_questions,
+      source: "rule_engine", ts: now,
+    }));
+    state.rule_verdicts = mergeRecomputedVerdicts(state.rule_verdicts ?? [], excluded, allIds);
+    state.rule_events = events.map((e) => (e.evaluable === false
+      ? e : { ...e, verdict: "EXCLUDED" as const, attribution: undefined }));
+    state.rule_rollups = rules.map((r) => {
+      const n = events.filter((e) => e.rule_id === r.rule_id).length;
+      return {
+        rule_id: r.rule_id, n_events: n, n_evaluable: 0, n_concordant: 0,
+        n_non_concordant: 0, n_excluded: n, rate: null, period_verdict: "EXCLUDED" as const,
+      };
+    });
+    state.adherence_excluded = true;
+    if (state.validated_rules) state.validated_rules = reopenRules(state.validated_rules, state.rule_verdicts);
+    return true;
+  }
+  if (was) {
+    state.adherence_excluded = undefined;
+    if (events.length > 0) {
+      const res = evaluateAllRuleEvents(rules, state.question_answers ?? [], events);
+      const byId = new Map(res.rule_events.map((e) => [e.event_id, e]));
+      state.rule_events = events.map((e) => {
+        const fresh = byId.get(e.event_id);
+        return fresh ? { ...fresh, source: e.source, ts: e.ts } : e;
+      });
+      state.rule_rollups = res.rule_rollups;
+      state.rule_verdicts = mergeRecomputedVerdicts(state.rule_verdicts ?? [], res.rule_verdicts, allIds);
+      const derivedIds = new Set(res.derived_answers.map((a) => a.question_id));
+      state.question_answers = [
+        ...(state.question_answers ?? []).filter((a) => !derivedIds.has(a.question_id)),
+        ...res.derived_answers,
+      ];
+      if (state.validated_rules) state.validated_rules = reopenRules(state.validated_rules, state.rule_verdicts);
+    }
+    return true;
+  }
+  return false;
 }

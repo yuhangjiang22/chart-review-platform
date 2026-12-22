@@ -129,6 +129,8 @@ interface RuleDefinition {
    *  rule's own expressions (questionsReadBy). Absent on a server that predates
    *  it, in which case the row falls back to supporting_questions. */
   questions_read?: string[];
+  /** The reason the engine stamps on a row its censoring gate rules out. */
+  event_censored_reason?: string;
 }
 
 interface AdherenceMeta {
@@ -318,6 +320,33 @@ function AnswerEvidence({ evidence, reasoning, eventDate, onJumpToSource }: {
   );
 }
 
+/** A row the ENGINE ruled out — its applicability gate not met, its window
+ *  censored, or nobody answered it — as opposed to one an agent or the reviewer
+ *  judged not evaluable with a reason of their own. Mirrors the reasons the
+ *  engine writes (rule-engine ENGINE_* constants, rule.event_censored_reason). */
+const ENGINE_REASON_PREFIXES = ["event_evaluable_if not met", "event unanswered", "question unanswered"];
+function engineRuledOut(event: RuleEvent, rule: RuleDefinition | undefined): boolean {
+  if (event.evaluable !== false) return false;
+  if ((event as { reviewer_not_evaluable?: boolean }).reviewer_not_evaluable === true) return false;
+  const r = event.evaluable_reason ?? "";
+  return ENGINE_REASON_PREFIXES.some((p) => r.startsWith(p))
+    || (!!rule?.event_censored_reason && r === rule.event_censored_reason.trim());
+}
+
+/** Is the Not-evaluable box ticked when the row is first shown?
+ *
+ *  Only for a JUDGMENT that the row is not evaluable — an agent's or the
+ *  reviewer's, which a Save then confirms. Never for a row the engine ruled
+ *  out: that ruling shows in the row's badge, and pre-ticking it made an
+ *  untouched Save record it as the reviewer's strike, which dropped the row's
+ *  control level from the worst control level (reproduced 2026-12-22).
+ *  Blind mode shows only the reviewer's own marking, so no agent judgment leaks
+ *  through the checkbox. */
+function seededNotEvaluable(event: RuleEvent, rule: RuleDefinition | undefined, blind: boolean): boolean {
+  if (event.evaluable !== false || engineRuledOut(event, rule)) return false;
+  return blind ? event.source === "reviewer" : true;
+}
+
 function seedEventDraft(event: RuleEvent, rule: RuleDefinition | undefined, blind = false): EventDraft {
   const qids = new Set<string>(eventQuestionIds(rule));
   // Keep anything already committed on the event even if the rule no longer
@@ -331,22 +360,20 @@ function seedEventDraft(event: RuleEvent, rule: RuleDefinition | undefined, blin
   });
   return {
     answers,
-    // Blind mode: only trust a reviewer-authored not-evaluable marking.
-    // event.evaluable can be agent-set (or engine-derived from an
-    // agent-sourced answer) — surfacing that in a blind control would leak
-    // agent judgment through the checkbox, not just the value.
-    notEvaluable: blind ? event.source === "reviewer" && event.evaluable === false : event.evaluable === false,
-    reason: (!blind || event.source === "reviewer") ? (event.evaluable_reason ?? "") : "",
+    // See seededNotEvaluable.
+    notEvaluable: seededNotEvaluable(event, rule, blind),
+    reason: seededNotEvaluable(event, rule, blind) ? (event.evaluable_reason ?? "") : "",
   };
 }
 
-function isEventDraftDirty(event: RuleEvent, draft: EventDraft): boolean {
+function isEventDraftDirty(event: RuleEvent, draft: EventDraft, rule?: RuleDefinition, blind = false): boolean {
   const answersDirty = draft.answers.some((a) => {
     const original = (event.answers ?? []).find((o) => o.question_id === a.question_id)?.answer ?? null;
     return a.answer !== original;
   });
-  const notEvaluableDirty = draft.notEvaluable !== (event.evaluable === false);
-  const reasonDirty = draft.notEvaluable && draft.reason.trim() !== (event.evaluable_reason ?? "");
+  const seeded = seededNotEvaluable(event, rule, blind);
+  const notEvaluableDirty = draft.notEvaluable !== seeded;
+  const reasonDirty = draft.notEvaluable && draft.reason.trim() !== (seeded ? (event.evaluable_reason ?? "") : "");
   return answersDirty || notEvaluableDirty || reasonDirty;
 }
 
@@ -1576,7 +1603,7 @@ export function AdherenceReview(props: AdherenceReviewProps) {
                         // keystroke). EventRow calls these with its own
                         // event_id/payload instead.
                         onDraftChange={updateEventDraft}
-                        dirty={isEventDraftDirty(e, draft)}
+                        dirty={isEventDraftDirty(e, draft, rule, blind)}
                         canSave={canSaveEventDraft(draft)}
                         selected={selectedEventId === e.event_id}
                         validated={validatedEvents.has(e.event_id)}

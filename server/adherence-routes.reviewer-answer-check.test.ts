@@ -31,6 +31,12 @@ describe("checkReviewerAnswer", () => {
     expect(checkReviewerAnswer({ patientId: "p", state: s, question: q("T2-ContraindicationDocumented"), raw: "not_applicable" }))
       .toMatchObject({ ok: false, error_code: "contradicts_controller_answer" });
   });
+  it("accepts not_applicable when the only 'no controller' is on a row that owed none (2026-12-22 repro)", () => {
+    const s = state({ rule_events: [{ event_id: "e", evaluable: false, evaluable_reason: "event_evaluable_if not met",
+      answers: [{ question_id: "T1-ControllerPrescribed", answer: false }] }] });
+    expect(checkReviewerAnswer({ patientId: "p", state: s, question: q("T2-ContraindicationDocumented"), raw: "not_applicable" }))
+      .toEqual({ ok: true, value: "not_applicable" });
+  });
   it("does NOT apply the anchor floor to a reviewer (the gold may disagree with the ETL)", () => {
     expect(checkReviewerAnswer({ patientId: "patient_fake_asthma_01", state: state(), question: q("T1-ExacerbationsCount"), raw: 0 }))
       .toEqual({ ok: true, value: 0 });
