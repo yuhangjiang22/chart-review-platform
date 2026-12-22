@@ -1,4 +1,4 @@
-# Chart-review validation app — single portable image (Node 20 + Python 3.11).
+# Chart-review validation app — single portable image (Node 22 + Python 3.11).
 # Builds the client, installs the deepagents Python sidecar, and serves the
 # PRE-BUILT client + API from one server on :3002 (no Vite dev server).
 #
@@ -7,8 +7,9 @@
 #
 # Corpus + run/review state live on a mounted volume at /data (see compose).
 
-# ---- base: Node 20 + Python 3.11 (Debian bookworm ships python3.11) ----
-FROM node:20-bookworm AS base
+# ---- base: Node 22 + Python 3.11 (Debian bookworm ships python3.11) ----
+# Node 22: vite 8 needs 20.19+ and vitest 5 needs 22.12+.
+FROM node:22-bookworm AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-venv python3-dev build-essential curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
