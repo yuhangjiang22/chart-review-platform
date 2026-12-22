@@ -1,8 +1,6 @@
 # Pediatric Asthma Guideline-Adherence Chart Review
 
-**Annotator Guideline (SOP) — instrument v0.6**
-
-Matches software release asthma-v0.6.2 · rev. 2026-12-22 · for chart reviewers at participating sites
+**Annotator Guideline (SOP) — for chart reviewers at participating sites**
 
 ## 1. What you are doing
 
@@ -23,7 +21,7 @@ You work in the platform's review pane (SITE-GUIDE.md, step 3). For each patient
 - Prose diagnoses count. A condition such as 'Mild intermittent asthma' counts even when no ICD-10 code is attached.
 - Prescribing is what is measured, not taking. If a controller was prescribed, it counts even when the chart says it was never picked up, ran out, or is not being taken. Those are adherence findings about the family, not a missing clinician action. A controller the clinician stopped does not count.
 - Missing records: a negative answer may mean 'not in the records available to us', not 'not done'. If you truly cannot tell, give the negative or absent answer and flag it (next rule).
-- Evidence: every answer needs a citation — the note text or the structured-data row that supports it. When you change a draft answer, cite what supports your answer.
+- Evidence: accept a draft only when its citation (the note text or structured-data row it points to) supports the answer. Changing an answer drops the agent's citation; when the reason for a change is not obvious from the chart, put it on the flag list.
 - Ambiguous cases: when the chart is genuinely ambiguous or the data look incomplete, give your best answer and add the case to a flag list (patient, question or event date, one-line reason) for the study lead to adjudicate, instead of forcing a guess.
 
 ## 3. Event-level questions
@@ -35,10 +33,11 @@ Each patient's events are listed for you, with a date and a kind. They are gener
 | Event kind | What it is | Questions asked |
 |---|---|---|
 | Asthma visit | An asthma-related primary-care, specialty, urgent-care or ED visit in the observation window. Inpatient stays are not events. Several encounters on one day are one event. | Control level · Controller prescribed · Step therapy · Follow-up |
-| Steroid course | The start of an oral-steroid course for asthma in the observation window. Courses less than 14 days apart are one course. | Follow-up |
+| Steroid course | The start of an oral-steroid course for asthma in the observation window. Courses less than 14 days apart are one course. | Control level · Follow-up |
 | Controller obligation | The date the patient became owed a daily controller: the second exacerbation (steroid course, asthma ED visit or asthma admission) within 365 days. At most one per patient. It carries a deadline: the patient's next asthma visit after that date. | Controller prescribed |
 
 - Answer every question listed for every event. The scoring decides which events count for which measure (for example, ED visits are not scored for step therapy, and follow-up is scored only after a visit that was not well controlled or after a steroid course). Do not skip events yourself.
+- Not evaluable: when the chart has nothing at or around an event's date to judge it on, tick 'Not evaluable' on that event and give the reason (required). This is not the same as a negative answer.
 - You cannot add events. If the chart documents an asthma visit or steroid course that is not on the list, answer the listed events only and add the missing event (date, kind) to the flag list.
 - Evidence for an event answer must come from documentation at or around that event's date. A quote from a different visit does not support a judgment about this one.
 
