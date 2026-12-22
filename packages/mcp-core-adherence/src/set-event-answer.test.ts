@@ -107,8 +107,8 @@ describe("setEventAnswer", () => {
     const body = parse(await setEventAnswer(session, {
       event_id: STUB_ID,
       answers: [
-        { question_id: "ControlLevel", answer: "not_well_controlled" },
-        { question_id: "StepMatch", answer: "under_treated" },
+        { question_id: "ControlLevel", answer: "not_well_controlled", reasoning: "stated in the chart" },
+        { question_id: "StepMatch", answer: "under_treated", reasoning: "stated in the chart" },
       ],
     }));
     expect(body.ok).toBe(true);
@@ -131,7 +131,7 @@ describe("setEventAnswer", () => {
   it("new_event creates a note-origin event with a generated id", async () => {
     const body = parse(await setEventAnswer(session, {
       new_event: { rule_id: "R-Step", anchor_type: "asthma_encounters", date: "2025-01-10", note_id: "note_07.txt" },
-      answers: [{ question_id: "StepMatch", answer: "matches" }],
+      answers: [{ question_id: "StepMatch", answer: "matches", reasoning: "stated in the chart" }],
     }));
     expect(body.ok).toBe(true);
     expect(body.event_id).toBe("R-Step@2025-01-10@note:note_07.txt");
@@ -160,7 +160,7 @@ describe("setEventAnswer", () => {
     const body = parse(await setEventAnswer(session, {
       event_id: STUB_ID,
       answers: [{
-        question_id: "StepMatch", answer: "matches",
+        question_id: "StepMatch", answer: "matches", reasoning: "stated in the chart",
         evidence: [{ note_id: "note_01.txt", quote: "NOT IN NOTE" }],
       }],
     }));
@@ -172,14 +172,14 @@ describe("setEventAnswer", () => {
   it("merge preservation: sequential answers accumulate; re-answering one question overwrites only that one", async () => {
     const created = parse(await setEventAnswer(session, {
       new_event: { rule_id: "R-Step", anchor_type: "asthma_encounters", date: "2025-02-01", note_id: "merge_note.txt" },
-      answers: [{ question_id: "ControlLevel", answer: "well_controlled" }],
+      answers: [{ question_id: "ControlLevel", answer: "well_controlled", reasoning: "stated in the chart" }],
     }));
     expect(created.ok).toBe(true);
     const eventId = created.event_id;
 
     const second = parse(await setEventAnswer(session, {
       event_id: eventId,
-      answers: [{ question_id: "StepMatch", answer: "matches" }],
+      answers: [{ question_id: "StepMatch", answer: "matches", reasoning: "stated in the chart" }],
     }));
     expect(second.ok).toBe(true);
 
@@ -191,7 +191,7 @@ describe("setEventAnswer", () => {
 
     const third = parse(await setEventAnswer(session, {
       event_id: eventId,
-      answers: [{ question_id: "StepMatch", answer: "under_treated" }],
+      answers: [{ question_id: "StepMatch", answer: "under_treated", reasoning: "stated in the chart" }],
     }));
     expect(third.ok).toBe(true);
 
@@ -218,7 +218,7 @@ describe("setEventAnswer", () => {
   it("enum coercion visibility: invalid enum value commits ok:true and echoes answer:null in the response", async () => {
     const created = parse(await setEventAnswer(session, {
       new_event: { rule_id: "R-Step", anchor_type: "asthma_encounters", date: "2025-04-01", note_id: "enum_note.txt" },
-      answers: [{ question_id: "ControlLevel", answer: "well-controlled" }],
+      answers: [{ question_id: "ControlLevel", answer: "well-controlled", reasoning: "stated in the chart" }],
     }));
     expect(created.ok).toBe(true);
     const entry = created.answers.find((a: { question_id: string }) => a.question_id === "ControlLevel");
@@ -259,7 +259,7 @@ describe("out-of-scope question rejection", () => {
     // the denominator with no signal.
     const body = parse(await setEventAnswer(session, {
       event_id: STUB_ID,
-      answers: [{ question_id: "Followup", answer: true }],
+      answers: [{ question_id: "Followup", answer: true, reasoning: "stated in the chart" }],
     }));
     expect(body.ok).toBe(false);
     expect(body.error).toContain("not in scope");
@@ -270,8 +270,8 @@ describe("out-of-scope question rejection", () => {
     const body = parse(await setEventAnswer(session, {
       event_id: STUB_ID,
       answers: [
-        { question_id: "StepMatch", answer: "matches" },
-        { question_id: "ControlLevel", answer: "well_controlled" },
+        { question_id: "StepMatch", answer: "matches", reasoning: "stated in the chart" },
+        { question_id: "ControlLevel", answer: "well_controlled", reasoning: "stated in the chart" },
       ],
     }));
     expect(body.ok).toBe(true);
@@ -282,8 +282,8 @@ describe("out-of-scope question rejection", () => {
     const body = parse(await setEventAnswer(session, {
       event_id: STUB_ID,
       answers: [
-        { question_id: "StepMatch", answer: "under_treated" },
-        { question_id: "Followup", answer: false },
+        { question_id: "StepMatch", answer: "under_treated", reasoning: "stated in the chart" },
+        { question_id: "Followup", answer: false, reasoning: "stated in the chart" },
       ],
     }));
     expect(body.ok).toBe(false);
@@ -299,7 +299,7 @@ describe("set_question_answer rejects a period answer to an event-scoped questio
   // is refused rather than stored dead.
   it("refuses it and points at set_event_answer", async () => {
     const body = parse(await setQuestionAnswer(session, {
-      question_id: "ControlLevel", answer: "well_controlled",
+      question_id: "ControlLevel", answer: "well_controlled", reasoning: "stated in the chart",
     }));
     expect(body.ok).toBe(false);
     expect(body.error).toContain("answered PER EVENT");
@@ -308,7 +308,7 @@ describe("set_question_answer rejects a period answer to an event-scoped questio
 
   it("still accepts a genuinely period-level question", async () => {
     const body = parse(await setQuestionAnswer(session, {
-      question_id: "Followup", answer: true,
+      question_id: "Followup", answer: true, reasoning: "stated in the chart",
     }));
     expect(body.ok).toBe(true);
   });
