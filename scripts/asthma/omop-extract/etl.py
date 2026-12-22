@@ -112,7 +112,7 @@ REQUIRED_VIEWS = [
     "measurement", "procedure_occurrence", "observation_period", "note", "concept",
 ]
 
-def setup_adapter(con, adapter_path, rdrp, notes):
+def setup_adapter(con, adapter_path, rdrp, notes, cdm_schema=""):
     """Run the site's adapter, then build the RxNorm ingredient → drug-class map.
 
     Adapter errors are reported by NAME rather than as a DuckDB traceback. Writing
@@ -129,12 +129,33 @@ def setup_adapter(con, adapter_path, rdrp, notes):
             sys.exit(f"[etl] adapter {os.path.basename(adapter_path)} failed on:\n"
                      f"        {first}\n"
                      f"      {type(e).__name__}: {str(e).splitlines()[0][:160]}")
-    missing = [v for v in REQUIRED_VIEWS
-               if not con.execute("SELECT count(*) FROM duckdb_views() WHERE view_name=?"
-                                  " UNION ALL SELECT count(*) FROM duckdb_tables()"
-                                  " WHERE table_name=?", [v, v]).fetchall()[0][0]
-               and not con.execute("SELECT count(*) FROM duckdb_tables() WHERE table_name=?",
-                                   [v]).fetchone()[0]]
+    # --cdm-schema: the adapter attaches the warehouse (and defines what the CDM
+    # lacks, typically `note`); every OMOP table it did NOT define is bridged as a
+    # bare view onto <schema>.<table>. This used to set a qualifier on the two SQL
+    # files only, while the checks below and the ETL's own queries (concept,
+    # person) stayed unqualified — so a schema-qualified warehouse failed before
+    # any check ran.
+    if cdm_schema:
+        for v in REQUIRED_VIEWS + ["concept_ancestor"]:
+            defined = con.execute(
+                "SELECT (SELECT count(*) FROM duckdb_views() WHERE view_name=? AND database_name=current_database() AND schema_name='main')"
+                " + (SELECT count(*) FROM duckdb_tables() WHERE table_name=? AND database_name=current_database() AND schema_name='main')",
+                [v, v]).fetchone()[0]
+            if defined: continue
+            try:
+                con.execute(f'CREATE VIEW "{v}" AS SELECT * FROM {cdm_schema}."{v}"')
+            except Exception:
+                pass  # reported by name just below
+    # Only names the SQL can resolve unqualified: views/tables in the default
+    # catalog's main schema. A same-named table inside an ATTACHed database does
+    # not count — it used to, which let a missing view through to a raw
+    # CatalogException three steps later.
+    def _defined(v):
+        return con.execute(
+            "SELECT (SELECT count(*) FROM duckdb_views() WHERE view_name=? AND database_name=current_database() AND schema_name='main')"
+            " + (SELECT count(*) FROM duckdb_tables() WHERE table_name=? AND database_name=current_database() AND schema_name='main')",
+            [v, v]).fetchone()[0] > 0
+    missing = [v for v in REQUIRED_VIEWS if not _defined(v)]
     if missing:
         sys.exit(f"[etl] adapter {os.path.basename(adapter_path)} defines no "
                  f"{'view' if len(missing) == 1 else 'views'} for: {', '.join(missing)}\n"
@@ -287,8 +308,9 @@ def main():
     # cohort.sql's own parameters. Its header explains the reasoning behind each;
     # these defaults are the ones it documents, so omitting them changes nothing.
     ap.add_argument("--cdm-schema", default="",
-                    help="schema qualifying the OMOP tables, e.g. omop_cdm. "
-                         "Empty (default) uses the adapter's unqualified views.")
+                    help="schema holding the OMOP tables, e.g. omop_cdm, in a database your "
+                         "--adapter ATTACHes. Each table the adapter does not define as a view "
+                         "is read from <schema>.<table>. Empty (default): the adapter defines them all.")
     ap.add_argument("--min-age", type=int, default=2, help="age at index >= this")
     ap.add_argument("--max-age", type=int, default=17, help="age at index <= this")
     ap.add_argument("--min-asthma-encounters", type=int, default=2,
@@ -322,14 +344,16 @@ def main():
     STUDY_START, STUDY_END = a.study_start, a.study_end
     # cohort.sql writes `@cdm_database_schema.person`, so the qualifier carries its
     # own trailing dot — a site passes the bare schema name and never has to know.
-    SCHEMA_PREFIX = f"{a.cdm_schema}." if a.cdm_schema else ""
+    # Tables are bridged as bare views in setup_adapter, so the SQL renders
+    # unqualified either way.
+    SCHEMA_PREFIX = ""
     PARAMS.update({
         "min_age": str(a.min_age), "max_age": str(a.max_age),
         "min_asthma_encounters": str(a.min_asthma_encounters),
         "min_prior_observation_days": str(a.min_prior_observation_days),
         "min_notes_12mo": str(a.min_notes_12mo),
     })
-    con = duckdb.connect(); setup_adapter(con, a.adapter, a.rdrp, a.notes)
+    con = duckdb.connect(); setup_adapter(con, a.adapter, a.rdrp, a.notes, a.cdm_schema)
     if a.check: return conformance(con)
 
     # cohort → table (limit/patients filter here so extracts join only these)

@@ -201,11 +201,18 @@ lookback AS (
 -- unreliable (some HIEs) can substitute the patient's earliest record date, but
 -- must say so — the two are not equivalent: earliest-record is a lower bound on
 -- observability, observation_period is an assertion of it.
+-- The period that CONTAINS the index date: "continuously observable for N days
+-- before index" is a property of that period alone. Taking MIN(start) over every
+-- period let a patient with periods 2015-2016 and 2024-03..2025 and an index in
+-- 2024-10 pass with about 7 months of real coverage, and overstated
+-- days_observed_before_index, so the 730-day spirometry censoring under-fired.
 obs AS (
   SELECT ia.person_id,
          MIN(op2.observation_period_start_date) AS observation_start_date
   FROM idx_age ia
   INNER JOIN @cdm_database_schema.observation_period op2 ON op2.person_id = ia.person_id
+  WHERE op2.observation_period_start_date <= ia.index_date
+    AND op2.observation_period_end_date >= ia.index_date
   GROUP BY ia.person_id
 ),
 -- Note volume for the note-volume stratum. LEFT JOINed below: a site that does

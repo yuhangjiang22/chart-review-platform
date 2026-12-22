@@ -33,7 +33,36 @@ INNER JOIN @cohort_table ch ON ch.person_id = de.person_id
 INNER JOIN @cdm_database_schema.concept_ancestor ca ON ca.descendant_concept_id = de.drug_concept_id
 INNER JOIN @drug_class_table dcm ON dcm.ingredient_concept_id = ca.ancestor_concept_id
 LEFT JOIN @cdm_database_schema.concept ing ON ing.concept_id = dcm.ingredient_concept_id
-WHERE de.drug_exposure_start_date <= ch.index_date;
+-- The product itself, for its dose form. The class map works at INGREDIENT level,
+-- so every fluticasone product was an ICS controller — Flonase nasal spray
+-- included, which the rubric excludes by name ("NASAL fluticasone (Flonase) is
+-- NOT an asthma controller") — and prednisolone eye drops were oral-steroid
+-- courses. A form named in the product rules it out; a product with no form in
+-- its name (a site that maps only to the ingredient) is kept, since nothing says
+-- it is not the asthma one.
+LEFT JOIN @cdm_database_schema.concept dc ON dc.concept_id = de.drug_concept_id
+WHERE de.drug_exposure_start_date <= ch.index_date
+  -- Inhaled classes: not a nasal, eye, ear, skin, rectal or swallowed product.
+  AND NOT (dcm.drug_class IN ('ICS', 'LABA', 'SABA', 'LAMA')
+           AND (LOWER(dc.concept_name) LIKE '%nasal%' OR LOWER(dc.concept_name) LIKE '%ophthalmic%'
+                OR LOWER(dc.concept_name) LIKE '%otic%' OR LOWER(dc.concept_name) LIKE '%topical%'
+                OR LOWER(dc.concept_name) LIKE '%cream%' OR LOWER(dc.concept_name) LIKE '%ointment%'
+                OR LOWER(dc.concept_name) LIKE '%lotion%' OR LOWER(dc.concept_name) LIKE '%rectal%'
+                OR LOWER(dc.concept_name) LIKE '%enema%'
+                -- swallowed (oral budesonide for Crohn's, albuterol syrup), unless the
+                -- name also says it is inhaled ("oral inhalation")
+                OR ((LOWER(dc.concept_name) LIKE '%oral%' OR LOWER(dc.concept_name) LIKE '%syrup%'
+                     OR LOWER(dc.concept_name) LIKE '%chewable%')
+                    AND LOWER(dc.concept_name) NOT LIKE '%inhal%')))
+  -- Systemic steroids: oral or injected only, not a local product.
+  AND NOT (dcm.drug_class = 'OCS'
+           AND (LOWER(dc.concept_name) LIKE '%nasal%' OR LOWER(dc.concept_name) LIKE '%ophthalmic%'
+                OR LOWER(dc.concept_name) LIKE '%otic%' OR LOWER(dc.concept_name) LIKE '%topical%'
+                OR LOWER(dc.concept_name) LIKE '%cream%' OR LOWER(dc.concept_name) LIKE '%ointment%'
+                OR LOWER(dc.concept_name) LIKE '%lotion%' OR LOWER(dc.concept_name) LIKE '%rectal%'
+                OR LOWER(dc.concept_name) LIKE '%enema%' OR LOWER(dc.concept_name) LIKE '%inhal%'
+                OR LOWER(dc.concept_name) LIKE '%dental%' OR LOWER(dc.concept_name) LIKE '%intravitreal%'
+                OR LOWER(dc.concept_name) LIKE '%intra-articular%'));
 
 -- ==NAME asthma_visits==  (asthma-dx visit ids + dates → Python flags asthma_related)
 SELECT co.person_id, co.visit_occurrence_id AS vid, co.condition_start_date AS d
