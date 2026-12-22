@@ -70,15 +70,7 @@ export function parseCriterionMd(raw: string): {
   const rawBody = (m[2] ?? "").trim();
 
   function extractSection(heading: string): string {
-    // `[ \t]*\n` consumes only the heading line's OWN newline — not the blank
-    // lines that follow — so an EMPTY section captures "" instead of greedily
-    // swallowing the next "## …" section. For non-empty sections the captured
-    // text is trimmed, so the result is identical to before.
-    const re = new RegExp(
-      `^##\\s+${heading}[ \\t]*\\n([\\s\\S]*?)(?=\\n##\\s|$(?![\\s\\S]))`,
-      "m",
-    );
-    const match = re.exec(rawBody);
+    const match = sectionRegex(heading).exec(rawBody);
     return match ? match[1].trim() : "";
   }
 
@@ -103,15 +95,28 @@ export interface CriterionPatch {
 
 const CANONICAL_SECTIONS = ["Definition", "Extraction guidance", "Examples"] as const;
 
-/** Locate a section's content span in `body`, using the same rule as
- *  parseCriterionMd's extractSection so the two can never disagree about where
- *  a section starts and ends. */
-function sectionSpan(body: string, heading: string): { start: number; end: number } | null {
-  const re = new RegExp(
-    `^##\\s+${heading}[ \\t]*\\n([\\s\\S]*?)(?=\\n##\\s|$(?![\\s\\S]))`,
+/** One section's content: from after its heading line to the next "## " heading
+ *  or the end of the file. Shared by the reader (extractSection) and the writer
+ *  (sectionSpan) so the two can never disagree about where a section ends.
+ *
+ *  - `[ \t]*\r?\n` consumes only the heading line's OWN newline, so an empty
+ *    section followed by a blank line captures "".
+ *  - `^##\s` in the stop set handles an empty section followed IMMEDIATELY by
+ *    the next heading ("## Extraction guidance\n## Protocol definitions"):
+ *    without it the lazy match had to reach a "\n##", so it swallowed the next
+ *    section, and saving guidance deleted it.
+ *  - `\r?` everywhere: a CRLF file's headings did not match at all, so a save
+ *    appended a second copy of the section and left the original in place. */
+function sectionRegex(heading: string): RegExp {
+  return new RegExp(
+    `^##\\s+${heading}[ \\t]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n##\\s|^##\\s|$(?![\\s\\S]))`,
     "m",
   );
-  const m = re.exec(body);
+}
+
+/** Locate a section's content span in `body` (see sectionRegex). */
+function sectionSpan(body: string, heading: string): { start: number; end: number } | null {
+  const m = sectionRegex(heading).exec(body);
   if (!m) return null;
   const end = m.index + m[0].length;
   return { start: end - m[1].length, end };
@@ -139,6 +144,10 @@ export function patchCriterionMd(raw: string, patch: CriterionPatch): string | n
   const [, open, fmText, close] = m;
   let fmOut = fmText;
   let body = m[4];
+  // Write new text in the file's own line ending, and compare ignoring it: the
+  // editor's textarea hands back LF whatever the file uses.
+  const eol = /\r\n/.test(raw) ? "\r\n" : "\n";
+  const lf = (t: string) => t.replace(/\r\n/g, "\n");
 
   // ── frontmatter ──────────────────────────────────────────────────────────
   const doc = parseDocument(fmText);
@@ -165,7 +174,8 @@ export function patchCriterionMd(raw: string, patch: CriterionPatch): string | n
     }
     // lineWidth 0: never fold a long prompt onto an unindented second line
     // (that produced frontmatter that no longer parsed — see buildCriterionMd).
-    fmOut = doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\r?\n$/, "");
+    fmOut = doc.toString({ lineWidth: 0, flowCollectionPadding: false }).replace(/\r?\n$/, "")
+      .replace(/\r?\n/g, eol);
   }
 
   // ── sections ─────────────────────────────────────────────────────────────
@@ -173,24 +183,28 @@ export function patchCriterionMd(raw: string, patch: CriterionPatch): string | n
     const key = (["definition", "extraction_guidance", "examples"] as const)[i];
     const want = patch[key];
     if (want === undefined) return;
-    const value = want.trim();
+    const value = lf(want).trim().replace(/\n/g, eol);
     const span = sectionSpan(body, heading);
     if (span) {
-      if (body.slice(span.start, span.end).trim() === value) return;
-      body = body.slice(0, span.start) + (value ? `\n${value}\n` : "\n") + body.slice(span.end);
+      if (lf(body.slice(span.start, span.end)).trim() === lf(value)) return;
+      // An empty section directly followed by the next heading has no newline
+      // of its own before that heading; give the new text one.
+      const tail = body.slice(span.end);
+      const sep = /^##\s/.test(tail) ? eol : "";
+      body = body.slice(0, span.start) + (value ? `${eol}${value}${eol}` : eol) + sep + tail;
       return;
     }
     if (!value) return; // nothing to add, and no empty heading either
-    const block = `## ${heading}\n\n${value}\n`;
+    const block = `## ${heading}${eol}${eol}${value}${eol}`;
     // Insert before the next canonical section the file has; else append.
     for (const later of CANONICAL_SECTIONS.slice(i + 1)) {
-      const at = new RegExp(`^##\\s+${later}[ \\t]*\\n`, "m").exec(body);
+      const at = new RegExp(`^##\\s+${later}[ \\t]*\\r?\\n`, "m").exec(body);
       if (at) {
-        body = body.slice(0, at.index) + block + "\n" + body.slice(at.index);
+        body = body.slice(0, at.index) + block + eol + body.slice(at.index);
         return;
       }
     }
-    body = body.replace(/\s*$/, "") + (body.trim() ? "\n\n" : "") + block;
+    body = body.replace(/\s*$/, "") + (body.trim() ? eol + eol : "") + block;
   });
 
   return open + fmOut + close + body;

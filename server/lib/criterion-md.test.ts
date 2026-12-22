@@ -127,6 +127,33 @@ describe("patchCriterionMd", () => {
     expect(parseCriterionMd(reverted)).toEqual(parseCriterionMd(AACV));
   });
 
+  it("an empty section directly followed by another heading does not swallow it", () => {
+    const md = AACV.replace("## Extraction guidance\n\nLook in progress notes.\n\n*Operational suggestions only.*\n",
+      "## Extraction guidance\n## Protocol definitions\n\n- LSM threshold: 10 kPa\n");
+    expect(parseCriterionMd(md).extraction_guidance).toBe("");
+    const out = patchCriterionMd(md, { extraction_guidance: "Check the latest note." })!;
+    expect(out).toContain("## Protocol definitions\n\n- LSM threshold: 10 kPa");
+    expect(parseCriterionMd(out).extraction_guidance).toBe("Check the latest note.");
+    expect(out.indexOf("Check the latest note.")).toBeLessThan(out.indexOf("## Protocol definitions"));
+  });
+
+  it("a CRLF file: an edit replaces the existing section instead of appending a second one", () => {
+    const crlf = AACV.replace(/\n/g, "\r\n");
+    const p = parseCriterionMd(crlf);
+    expect(p.extraction_guidance.replace(/\r\n/g, "\n")).toBe(parseCriterionMd(AACV).extraction_guidance);
+    // Unchanged save, with the LF text a browser textarea would send back.
+    expect(patchCriterionMd(crlf, {
+      definition: parseCriterionMd(AACV).definition,
+      extraction_guidance: parseCriterionMd(AACV).extraction_guidance,
+    })).toBe(crlf);
+    const out = patchCriterionMd(crlf, { extraction_guidance: "New rule.\nSecond line.", prompt: "A new prompt" })!;
+    expect(out.match(/## Extraction guidance/g)).toHaveLength(1);
+    expect(out).not.toContain("Look in progress notes.");
+    expect(out).toContain("New rule.\r\nSecond line.");
+    expect(out.replace(/\r\n/g, "")).not.toContain("\n"); // no stray LF mixed in
+    expect(frontmatterOf(out.replace(/\r\n/g, "\n")).prompt).toBe("A new prompt");
+  });
+
   it("returns null for a file without frontmatter", () => {
     expect(patchCriterionMd("# just a body\n", { definition: "x" })).toBeNull();
   });
