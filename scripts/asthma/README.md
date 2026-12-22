@@ -5,8 +5,7 @@ is something you run; nothing here is optional reading.
 
 **Manual chart reviewers:** the question-by-question rating guide is
 [`ANNOTATOR-GUIDE.md`](ANNOTATOR-GUIDE.md) (Word version:
-`annotator-guideline-v0.6.docx`). It matches this release's rubric; its
-Appendix A lists every answer field and its allowed values.
+`annotator-guideline-v0.6.docx`). It matches this release's rubric.
 
 Two subfolders, matching the halves of the workflow:
 
