@@ -94,7 +94,7 @@ ignored; a missing one fails the query that needs it.
 | view | columns required |
 |---|---|
 | `person` | `person_id`, `year_of_birth`, `gender_concept_id` |
-| `observation_period` | `person_id`, `observation_period_start_date` |
+| `observation_period` | `person_id`, `observation_period_start_date`, `observation_period_end_date` (the cohort uses the period that contains the index date) |
 | `visit_occurrence` | `person_id`, `visit_occurrence_id`, `visit_concept_id`, `visit_start_date`, `visit_end_date` |
 | `condition_occurrence` | `person_id`, `condition_occurrence_id`, `condition_concept_id`, `condition_start_date`, `condition_source_value`, `visit_occurrence_id` |
 | `drug_exposure` | `person_id`, `drug_exposure_id`, `drug_concept_id`, `drug_exposure_start_date`, `days_supply`, `quantity` |
@@ -391,8 +391,9 @@ npm run dev            # server + UI
 In the UI: create a session, add the calibration patients as its cohort, run the
 agent, then work through each patient in the review pane.
 
-What the annotator does per patient, in the order the pane presents it (the
-question-by-question rules are in [`ANNOTATOR-GUIDE.md`](ANNOTATOR-GUIDE.md)):
+What the annotator does per patient, in this order (the pane shows rule results
+between its sections; leave them until the end — the question-by-question rules
+are in [`ANNOTATOR-GUIDE.md`](ANNOTATOR-GUIDE.md)):
 
 1. **Eligibility** — confirm the patient belongs in the audit at all.
 2. **Events** — each row is one visit or one obligation. Answer the questions on
@@ -489,6 +490,10 @@ npm run deploy -- \
     --data-dir corpus/patients \
     --out var/deploy-out
 ```
+
+Only real patients run: those whose `meta.json` says `"phi": true`, which the ETL
+writes. The synthetic test patients shipped under `corpus/patients` are skipped;
+`--include-synthetic` runs them too, for a smoke test only.
 
 `--package` defaults to the latest export from step 4b. The runner prints the run
 id it started (`[deploy] run <run_id> started`) and records it in the out
