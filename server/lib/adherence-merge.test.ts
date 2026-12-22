@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { mergeRecomputedVerdicts, reconcileAdherenceImport, reopenRules, applyEligibilityGate } from "./adherence-merge.js";
 import { loadAdherenceSkill } from "@chart-review/pipeline-extract-adherence";
-import type { RuleEvent, RuleVerdict } from "@chart-review/platform-types";
+import type { QuestionAnswer, RuleEvent, RuleVerdict } from "@chart-review/platform-types";
 import type { RuleDefinition } from "@chart-review/rule-engine";
 
 // Saving ONE event re-derives that rule plus every rule whose gate reads the
@@ -221,7 +221,8 @@ describe("an ACCEPTED verdict follows the engine; an OVERRIDE is held", () => {
 
 describe("the eligibility gate follows the reviewer's answers (2026-12-22 repro)", () => {
   const skill = loadAdherenceSkill("asthma-adherence");
-  const A = (question_id: string, answer: unknown) => ({ question_id, tier: 0, answer, source: "reviewer" as const });
+  const A = (question_id: string, answer: QuestionAnswer["answer"]): QuestionAnswer =>
+    ({ question_id, tier: 0, answer, source: "reviewer" });
   const eligible = [A("T0-AsthmaDx", true), A("T0-AgeOk", true), A("T0-LookbackHasNotes", true)];
   const scored = (): RuleVerdict[] => skill.rules.map((r) => ({ rule_id: r.rule_id, verdict: "CONCORDANT", source: "rule_engine" }));
 
