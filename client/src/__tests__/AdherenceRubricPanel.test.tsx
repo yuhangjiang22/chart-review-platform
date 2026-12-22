@@ -36,6 +36,24 @@ describe("AdherenceRubricPanel", () => {
     expect(screen.getAllByRole("textbox")).toHaveLength(4);
   });
 
+  it("reads and saves the SESSION's rubric when a session is active", async () => {
+    // Without session_id the server reads and writes the baseline shared by every
+    // session — the pane did, while the sidebar said the edit affects this session.
+    const urls: string[] = [];
+    mockAuthFetch.mockImplementation((url?: string, init?: RequestInit) => {
+      if (typeof url === "string") urls.push(`${init?.method ?? "GET"} ${url}`);
+      if (typeof url === "string" && url.includes("/adherence-rubric")) return ok(RUBRIC);
+      return ok({ ok: true });
+    });
+    render(<AdherenceRubricPanel taskId="asthma-adherence" sessionId="session_004" />);
+    await waitFor(() => screen.getByText("T0-AsthmaDx"));
+    fireEvent.change(screen.getByDisplayValue("STRUCTURED FIRST"), { target: { value: "edited" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /Save/i })[0]);
+    await waitFor(() => expect(urls.some((u) => u.startsWith("PUT "))).toBe(true));
+    expect(urls.find((u) => u.startsWith("GET ") && u.includes("/adherence-rubric"))).toContain("?session_id=session_004");
+    expect(urls.find((u) => u.startsWith("PUT "))).toContain("/adherence-questions/T0-AsthmaDx?session_id=session_004");
+  });
+
   it("Save is disabled until a field changes, then PUTs that question and shows saved", async () => {
     let putUrl = "";
     let putBody: unknown = null;

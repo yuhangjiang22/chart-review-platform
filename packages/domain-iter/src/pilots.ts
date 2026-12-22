@@ -574,14 +574,22 @@ export function startPilotIteration(opts: StartPilotOptions): StartPilotResult {
     onStatus: opts.onRunStatus,
   });
 
+  // What the RUN actually read. startBatchRun checkpoints an edited session
+  // rubric as a new version before it starts (s1 -> s2) and stamps the SHA of
+  // the session's fork; the label and SHA computed above describe the session at
+  // creation and the baseline, so an iter that ran on s2 was shown as "rubric
+  // s1" with the baseline's SHA.
+  const runManifest = getRunManifest(run_id);
+  const label = sessionRubricLabel(opts.task_id, opts.session_id);
   const manifest: PilotManifest = {
     task_id: opts.task_id,
     iter_id,
     iter_num,
     session_id: opts.session_id,
     run_id,
-    guideline_sha: guidelineSha,
-    rubric: sessionRubricLabel(opts.task_id, opts.session_id),
+    guideline_sha: runManifest?.guideline_sha || guidelineSha,
+    rubric: label && runManifest?.rubric_version
+      ? { ...label, active_version: runManifest.rubric_version } : label,
     started_at: new Date().toISOString(),
     started_by: opts.started_by,
     state: "running",

@@ -12,6 +12,7 @@ import path from "node:path";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { guidelineDir, resolveRubricRoot } from "@chart-review/rubric";
 import { atomicWriteText } from "../criterion-md.js";
+import { patchQuestionYaml } from "./question-yaml.js";
 
 // ── Shapes ─────────────────────────────────────────────────────────────────────
 
@@ -77,6 +78,19 @@ export function findQuestionInBundles(
   return null;
 }
 
+/** Write an edit to one question back to its bundle, changing only the edited
+ *  fields' bytes (patchQuestionYaml). Re-serialising the whole document is the
+ *  fallback for a file the in-place edit cannot handle. */
+function writeQuestionEdit(
+  taskId: string, sessionId: string | undefined,
+  found: { file: string; doc: QuestionsDoc }, questionId: string,
+  fields: { text?: string; retrieval_hints?: string },
+): void {
+  const fp = path.join(questionsDir(taskId, sessionId), found.file);
+  const patched = patchQuestionYaml(fs.readFileSync(fp, "utf8"), questionId, fields);
+  atomicWriteText(fp, patched ?? stringifyYaml(found.doc));
+}
+
 /** Direct (human) edit of a question's editable fields in its tier bundle —
  *  the AUTHOR-pane counterpart to the refinement Apply. Sets (not appends)
  *  `text` / `retrieval_hints`; sibling questions are untouched. Not logged to
@@ -92,7 +106,7 @@ export function setAdherenceQuestionFields(
   if (!found) throw new Error(`question ${questionId} not found in ${taskId} question bundles`);
   if (typeof fields.text === "string") found.question.text = fields.text;
   if (typeof fields.retrieval_hints === "string") found.question.retrieval_hints = fields.retrieval_hints;
-  atomicWriteText(path.join(questionsDir(taskId, sessionId), found.file), stringifyYaml(found.doc));
+  writeQuestionEdit(taskId, sessionId, found, questionId, fields);
 }
 
 // ── Log IO ─────────────────────────────────────────────────────────────────────
@@ -147,8 +161,8 @@ export interface ApplyAdherenceInput {
 
 /**
  * Append `hintAddition` to the question's retrieval_hints inside its tier bundle
- * and log the edit. Sibling questions in the bundle are untouched (we mutate one
- * object's field and re-stringify the whole doc — content-preserving).
+ * and log the edit. Sibling questions in the bundle are untouched, byte for byte
+ * (writeQuestionEdit).
  */
 export function applyAdherenceRefinement(input: ApplyAdherenceInput): AdherenceLogEntry {
   const add = input.hintAddition.trim();
@@ -181,7 +195,7 @@ export function applyAdherenceRefinement(input: ApplyAdherenceInput): AdherenceL
   const next = prior ? `${prior}\n${add}` : add;
   found.question.retrieval_hints = next;
 
-  atomicWriteText(path.join(questionsDir(input.taskId, input.sessionId), found.file), stringifyYaml(found.doc));
+  writeQuestionEdit(input.taskId, input.sessionId, found, input.questionId, { retrieval_hints: next });
 
   const now = input.now ?? new Date().toISOString();
   const entry: AdherenceLogEntry = {
@@ -227,7 +241,8 @@ export function revertAdherenceRefinement(opts: {
 
   const intervening_edit = getHints(found.question).trim() !== entry.new_retrieval_hints.trim();
   found.question.retrieval_hints = entry.prior_retrieval_hints;
-  atomicWriteText(path.join(questionsDir(opts.taskId, entry.session_id), found.file), stringifyYaml(found.doc));
+  writeQuestionEdit(opts.taskId, entry.session_id, found, entry.question_id,
+    { retrieval_hints: entry.prior_retrieval_hints });
 
   const now = opts.now ?? new Date().toISOString();
   all[idx] = { ...entry, reverted: { at: now, by: opts.by, intervening_edit } };

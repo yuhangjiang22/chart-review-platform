@@ -542,7 +542,7 @@ export function Workspace({
             <div className="mx-auto max-w-[760px] space-y-5 py-2">
               {/* Editable adherence question rubric — the AUTHOR counterpart to
                   the refinement agent's proposals on PERFORMANCE. */}
-              <AdherenceRubricPanel taskId={taskId} />
+              <AdherenceRubricPanel taskId={taskId} sessionId={activeSessionId} />
               <div className="flex justify-end">
                 <Button onClick={() => setPhase("TRY")} className="gap-1.5">
                   Try on patients →

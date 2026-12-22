@@ -23,7 +23,13 @@ interface Draft {
   retrieval_hints: string;
 }
 
-export function AdherenceRubricPanel({ taskId }: { taskId: string }) {
+export function AdherenceRubricPanel({ taskId, sessionId }: { taskId: string; sessionId?: string | null }) {
+  // The session whose rubric fork these edits belong to. Without it the server
+  // reads and writes the BASELINE shared by every session — which is what this
+  // pane did while the sidebar beside it said "edits made here affect THIS
+  // session's next iter": the session's rubric never changed, no new version
+  // could appear, and the shared rubric (and its SHA) changed for everyone.
+  const sessionQs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
   const [questions, setQuestions] = useState<Question[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [saving, setSaving] = useState<string | null>(null);
@@ -31,7 +37,7 @@ export function AdherenceRubricPanel({ taskId }: { taskId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    authFetch(`/api/tasks/${encodeURIComponent(taskId)}/adherence-rubric`)
+    authFetch(`/api/tasks/${encodeURIComponent(taskId)}/adherence-rubric${sessionQs}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { questions?: Question[] }) => {
         const qs = d.questions ?? [];
@@ -41,7 +47,7 @@ export function AdherenceRubricPanel({ taskId }: { taskId: string }) {
         setDrafts(init);
       })
       .catch((e) => setError(`Could not load questions: ${(e as Error).message}`));
-  }, [taskId]);
+  }, [taskId, sessionQs]);
 
   useEffect(() => {
     load();
@@ -58,7 +64,7 @@ export function AdherenceRubricPanel({ taskId }: { taskId: string }) {
     setSaving(q.question_id);
     setError(null);
     try {
-      const r = await authFetch(`/api/tasks/${encodeURIComponent(taskId)}/adherence-questions/${encodeURIComponent(q.question_id)}`, {
+      const r = await authFetch(`/api/tasks/${encodeURIComponent(taskId)}/adherence-questions/${encodeURIComponent(q.question_id)}${sessionQs}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: d.text, retrieval_hints: d.retrieval_hints }),
