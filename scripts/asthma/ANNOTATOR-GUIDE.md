@@ -11,12 +11,12 @@ For each patient you answer 18 asthma guideline-adherence questions from the pat
 - 14 questions are answered once per patient, for the 12 months ending on the patient's index date.
 - 4 questions are answered once per event — each asthma visit, steroid course or controller obligation in those 12 months (Section 4). A patient can meet or miss the same requirement several times in a year, and one answer per patient would hide that.
 
-Your answers are a reference standard. They are compared with a second reviewer's answers and with the AI agent's answers. So:
+You work in the platform's review pane (SITE-GUIDE.md, step 3). For each patient it shows the AI agent's draft answer and citation for every question, the event list, and the computed values described in Section 4.4. Your job is to check each draft against the chart: accept it when the chart supports it, change it when it does not. The rules below are what you check against.
 
-- Work independently. Do not discuss cases or answers with other reviewers while annotating.
-- Do not look at the AI agent's answers for a patient before you have finished that patient.
+- Accepting a draft accepts its citation. Accept only when the cited text actually supports the answer.
+- Your answers become the reference standard the agent is measured against, so do not discuss cases or answers with other reviewers while annotating.
 
-Appendix A lists every field of the rating form with its allowed values, so the form can be built directly in REDCap or a similar tool.
+Appendix A lists every question with its allowed values, as a quick reference.
 
 ## 2. Dates and time windows
 
@@ -33,10 +33,10 @@ Appendix A lists every field of the rating form with its allowed values, so the 
 - A negative in the structured data is never final. Medication tables are often incomplete while the answer sits in a note — before answering 'false' to any medication question, check the notes' medication lists (progress notes, ED and discharge medication lists, pulmonary notes).
 - Prose diagnoses count. A condition such as 'Mild intermittent asthma' counts even when no ICD-10 code is attached.
 - Prescribing is what is measured, not taking. If a controller was prescribed, it counts even when the chart says it was never picked up, ran out, or is not being taken. Those are adherence findings about the family, not a missing clinician action. A controller the clinician stopped does not count.
-- Missing records: a negative answer may mean 'not in the records available to us', not 'not done'. If you truly cannot tell, give the negative or absent answer and tick uncertain, rather than guessing.
+- Missing records: a negative answer may mean 'not in the records available to us', not 'not done'. If you truly cannot tell, give the negative or absent answer and flag it (see 'Ambiguous cases'), rather than guessing.
 - Some answers are conditional. Use 'not_applicable' only where the question says so.
-- Evidence: for every answer, record where it came from — the note (date and type, or note ID) plus a short verbatim phrase, or `structured: <table>` for a structured-data fact.
-- Uncertain: tick it whenever the chart is genuinely ambiguous or the data look incomplete, and always write a one-line reason. This sends the case to adjudication instead of forcing a guess.
+- Evidence: every answer needs a citation — the note text or the structured-data row that supports it. When you change a draft answer, cite what supports your answer.
+- Ambiguous cases: when the chart is genuinely ambiguous or the data look incomplete, give your best answer and add the case to a flag list (patient, question or event date, one-line reason) for the study lead to adjudicate, instead of forcing a guess.
 - Questions about a specific case or rule go to the study lead before you guess.
 
 ## 4. Event-level questions
@@ -58,7 +58,7 @@ Each patient's events are listed for you, with a date and a kind. They are gener
 | Controller obligation | The date the patient became owed a daily controller: the second exacerbation (steroid course, asthma ED visit or asthma admission) within 365 days. At most one per patient. It carries a deadline: the patient's next asthma visit after that date. | Controller prescribed |
 
 - Answer every question listed for every event. The scoring decides which events count for which measure (for example, ED visits are not scored for step therapy, and follow-up is scored only after a visit that was not well controlled or after a steroid course). Do not skip events yourself.
-- You cannot add events. If the chart documents an asthma visit or steroid course that is not on the list, answer the listed events only and describe the missing event in the comment of the nearest listed event.
+- You cannot add events. If the chart documents an asthma visit or steroid course that is not on the list, answer the listed events only and add the missing event (date, kind) to the flag list.
 - Evidence for an event answer must come from documentation at or around that event's date. A quote from a different visit does not support a judgment about this one.
 
 ### 4.3 How to answer each event-level question
@@ -78,7 +78,7 @@ The control picture at that visit. Judge each visit on its own — do not copy o
 - At an asthma visit: is a daily controller (ICS, ICS-LABA, LTRA or biologic) prescribed and not stopped by the clinician as of that visit?
 - At a controller obligation: was a controller prescribed at any point from the obligation date through its deadline (the next asthma visit), inclusive? One already prescribed before the obligation counts. One first started after the deadline does not — the obligation is to be on a controller by that visit.
 - Albuterol alone is not a controller. Nasal fluticasone (Flonase) is not an asthma controller.
-- Stale list: if the only evidence is a medication-list entry carried forward from before the event, with no mention at or after it, answer true but tick uncertain and write 'stale list'.
+- Stale list: if the only evidence is a medication-list entry carried forward from before the event, with no mention at or after it, answer true and flag it as 'stale list'.
 
 **Step therapy (T2-StepTherapyMatch).** 
 
@@ -108,7 +108,7 @@ Two patient-level questions depend on whether the patient was well controlled, b
 | T1-ACTScore | Patient | number, or blank | Most recent age-appropriate control test total in the window: ACT (12-17, 5-25) or C-ACT (5-11, 0-27). Blank for ages 2-4 or when no test is charted. Do not infer a number from prose. |
 | T1-ExacerbationsCount | Patient | number, or blank | Exacerbations in the window. Exacerbation = oral-steroid course, ED visit, or hospitalization for asthma. Course = a NEW short (typically 3-10 day) systemic steroid script for asthma; a refill of a standing script counts only when a note documents use for a flare; telephone notes are valid evidence. 14-day rule: markers within 14 days of each other (two courses, or ED visit + discharge steroids) are one event. 0 = you reviewed meaningful documentation and found none. Blank only when there is essentially no documentation to review. |
 | T1-ControllerPrescribed | Event | true / false | See Section 4.3. |
-| T1-SABAOveruse | Patient | true / false / not_applicable / blank | Were ≥ 3 SABA canisters DISPENSED in the window? Dispensing fact only (one fill = one canister). not_applicable for patients on ICS-formoterol SMART (their reliever is the controller). False when you could review medication documentation and found fewer than 3, including none. Blank (and uncertain) only when there is no reviewable medication documentation at all. Ages 2-5: rescue therapy is usually nebulized, with no canister equivalent — answer from what is documented and always tick uncertain. |
+| T1-SABAOveruse | Patient | true / false / not_applicable / blank | Were ≥ 3 SABA canisters DISPENSED in the window? Dispensing fact only (one fill = one canister). not_applicable for patients on ICS-formoterol SMART (their reliever is the controller). False when you could review medication documentation and found fewer than 3, including none. Blank (and flagged) only when there is no reviewable medication documentation at all. Ages 2-5: rescue therapy is usually nebulized, with no canister equivalent — answer from what is documented and always flag it. |
 | T1-ControlLevel | Event | well_controlled / not_well_controlled / very_poorly_controlled / undetermined | See Section 4.3. There is no patient-level answer; the worst level across visits is computed. |
 | T1-SpirometryDate | Patient | date (YYYY-MM-DD), or blank | Most recent spirometry in the 24 months before index (PFT / FEV1 reports in procedures, measurements or pulmonary notes). Blank if none. |
 | T1-ComorbidityAssessed | Patient | assessed_and_addressed / assessed_not_addressed / not_assessed | Was an asthma-relevant comorbidity (allergic rhinitis/sinusitis, GERD, obesity, OSA, stress/depression, tobacco or environmental exposure) assessed in the window? Assessment = documented clinician attention, not just presence on the problem list. Addressed = with a referral or treatment plan. Record what the chart shows (Section 4.4). |
@@ -151,9 +151,9 @@ When a measure is not met, T2-ContraindicationDocumented decides why: contraindi
 - T2-ContraindicationDocumented gained system_barrier (insurance, cost, formulary), separate from pending_followup.
 - Exacerbations count only steroid courses, ED visits and admissions attributable to asthma (for example, dexamethasone for croup does not count).
 
-## Appendix A. Rating form fields
+## Appendix A. Answer fields
 
-One record per patient, plus one repeating record per event. Every answer field has two companion fields: evidence (free text) and uncertain (yes/no) with a reason when yes.
+Patient-level fields are answered once; event-level fields once per event row. Every answer also carries its citation.
 
 | Field | Level | Type | Values |
 |---|---|---|---|
@@ -180,4 +180,3 @@ One record per patient, plus one repeating record per event. Every answer field 
 | T1-ControllerPrescribed | Event (asthma visit, obligation) | yes/no | true, false |
 | T2-StepTherapyMatch | Event (asthma visit) | single choice | matches, under_treated, over_treated, unknown |
 | T2-FollowupScheduled | Event (asthma visit, steroid course) | yes/no | true, false |
-| missing_event_comment | Event | free text | an event the chart shows that the list lacks |
