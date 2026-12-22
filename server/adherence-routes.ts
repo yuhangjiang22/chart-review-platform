@@ -71,7 +71,7 @@ import {
 import { deriveAdherenceReviewStatus } from "./lib/review-completion.js";
 import { mergeRecomputedVerdicts, reopenRules, applyEligibilityGate, eligibilityGateCloses, type GatedState } from "./lib/adherence-merge.js";
 import { checkReviewerAnswer } from "@chart-review/mcp-core-adherence";
-import { guidelineDir } from "@chart-review/rubric";
+import { guidelineDir, resolveRubricRoot, baselineRubricRoot } from "@chart-review/rubric";
 import { computeTaskSha } from "./lib/lock.js";
 import type {
   QuestionAnswer, RuleVerdict, AttributionCategory,
@@ -114,12 +114,22 @@ const sameAnswer = (a: unknown, b: unknown) =>
  * agent: a model's calibrated score is not a human's certainty.
  */
 export function acceptedBasis(args: {
-  prior?: Pick<QuestionAnswer, "answer" | "evidence" | "reasoning" | "confidence" | "evidence_from">;
+  prior?: Pick<QuestionAnswer, "answer" | "evidence" | "reasoning" | "confidence" | "evidence_from" | "source">;
   body: Partial<Pick<QuestionAnswer, "answer" | "evidence" | "reasoning" | "confidence">>;
   /** This question's agent-draft answers, in a deterministic order. */
   shadow?: Array<Pick<QuestionAnswer, "answer" | "evidence" | "reasoning">>;
 }): Basis {
-  const { prior, body, shadow = [] } = args;
+  const { body } = args;
+  // An AGENT-authored prior is not the reviewer's own basis. The first Accept of
+  // an imported draft found the agent's answer sitting in question_answers as
+  // the "prior" and carried its confidence, quotes and reasoning in unstamped —
+  // presenting the agent's reading as the human's, against this function's own
+  // rule (reproduced 2026-12-22, confidence 0.83 stored on the reviewer answer).
+  // It is an endorsement source like the shadow, so it goes there instead.
+  const priorIsReviewer = args.prior !== undefined
+    && (args.prior as { source?: string }).source === "reviewer";
+  const prior = priorIsReviewer ? args.prior : undefined;
+  const shadow = [...(args.prior && !priorIsReviewer ? [args.prior] : []), ...(args.shadow ?? [])];
   const unchanged = prior !== undefined && sameAnswer(prior.answer, body.answer);
   // An EMPTY prior evidence array is not a basis — it is the erasure this fixes,
   // so it must fall through to the shadow rather than carry [] forward.
@@ -383,7 +393,10 @@ export const adherenceRoutes: RouteEntry[] = [
           const patched: RuleVerdict = {
             rule_id: b.rule_id!,
             verdict: b.verdict!,
-            attribution: b.attribution,
+            // A cause belongs to a NON_CONCORDANT result only. The pane kept the
+            // previous one in its draft when the verdict was switched, and this
+            // route stored and exported CONCORDANT + DOCUMENTATION_GAP as given.
+            attribution: b.verdict === "NON_CONCORDANT" ? b.attribution : undefined,
             rationale: b.rationale,
             source: "reviewer",
             ts: new Date().toISOString(),
@@ -557,8 +570,11 @@ export const adherenceRoutes: RouteEntry[] = [
               state.rule_verdicts ?? [], res.rule_verdicts, affectedIds,
             );
             state.validated_rules = reopenRules(state.validated_rules, state.rule_verdicts);
-            if (res.derived_answers.length > 0) {
-              const derivedIds = new Set(res.derived_answers.map((a) => a.question_id));
+            // ALWAYS, not only when something was derived: when no row has a
+            // control level any more the engine derives nothing, and the old value
+            // stayed in the state and the return package (reproduced 2026-12-22).
+            {
+              const derivedIds = new Set([DERIVED_WORST_CONTROL_QID, ...res.derived_answers.map((a) => a.question_id)]);
               state.question_answers = [
                 ...(state.question_answers ?? []).filter((a) => !derivedIds.has(a.question_id)),
                 ...res.derived_answers,
@@ -570,6 +586,22 @@ export const adherenceRoutes: RouteEntry[] = [
           // Keep an ineligible patient excluded: the recomputation above knows
           // nothing of the eligibility gate.
           applyEligibilityGate(state as unknown as GatedState, skill.rules);
+          // "not_indicated" is checked when it is SAVED (writeGuards), but an
+          // event edited afterwards can make the worst control level contradict
+          // it — the pair the guard forbids then sat in the gold, the referral
+          // rule EXCLUDED, and the patient still completed (reproduced
+          // 2026-12-22). Reopen the question instead: it must be answered again,
+          // and the guard explains why not_indicated no longer fits.
+          {
+            const qa = state.question_answers ?? [];
+            const referral = qa.find((a) => a.question_id === "T2-SpecialtyReferral");
+            const worst = qa.find((a) => a.question_id === DERIVED_WORST_CONTROL_QID)?.answer;
+            if (referral?.answer === "not_indicated"
+                && (worst === "not_well_controlled" || worst === "very_poorly_controlled")) {
+              state.validated_questions = (state.validated_questions ?? [])
+                .filter((q) => q !== "T2-SpecialtyReferral");
+            }
+          }
           const validated = new Set(state.validated_events ?? []);
           validated.add(b.event_id!);
           state.validated_events = [...validated];
@@ -624,7 +656,11 @@ export const adherenceRoutes: RouteEntry[] = [
           state.rule_events_provenance = {
             seeded_by: "blind-seed-route",
             ts: new Date().toISOString(),
-            guideline_sha: computeTaskSha(guidelineDir(p.taskId)),
+            guideline_sha: (() => {
+              const eff = resolveRubricRoot(p.taskId, sid);
+              return computeTaskSha(guidelineDir(p.taskId),
+                eff !== baselineRubricRoot(p.taskId) ? { referencesFrom: `${eff}/references` } : {});
+            })(),
             anchor_lists: Object.fromEntries(
               Object.entries(anchors).map(([name, entries]) => [name, entries.length]),
             ),

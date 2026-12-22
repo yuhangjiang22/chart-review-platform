@@ -2334,7 +2334,7 @@ function RuleRow({
           disabled={busy || draftV === ""}
           onClick={() => {
             if (draftV === "") return;
-            onSave(draftV, draftA, draftR || undefined);
+            onSave(draftV, draftV === "NON_CONCORDANT" ? draftA : undefined, draftR || undefined);
           }}
         >
           {dirty ? "Save" : validated ? "✓ Accepted" : "Accept"}

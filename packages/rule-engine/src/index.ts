@@ -1074,10 +1074,15 @@ export function evaluateRuleEvents(
         && e.evaluable_reason !== rule.event_censored_reason) {
       return { ...e, verdict: undefined, attribution: undefined };
     }
+    // Reaching this point means any reason already on the event is one the
+    // engine wrote on an earlier pass (an authored reason short-circuits above),
+    // so it is replaced, not kept: keeping it left a row the reviewer had since
+    // answered labelled "event unanswered", exported as reason_code
+    // unanswered_event (reproduced 2026-12-22).
     const notEvaluable = (reason?: string): RuleEvent => ({
       ...e,
       evaluable: false,
-      evaluable_reason: e.evaluable_reason ?? reason ?? ENGINE_NOT_EVALUABLE_REASON,
+      evaluable_reason: reason ?? ENGINE_NOT_EVALUABLE_REASON,
       verdict: undefined,
       attribution: undefined,
     });

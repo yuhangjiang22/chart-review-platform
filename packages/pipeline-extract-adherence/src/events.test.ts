@@ -51,6 +51,24 @@ describe("expandEventWorklist", () => {
     });
   });
 
+  it("a steroid fill 0-7 days AFTER a visit is that visit's occasion; one before a visit, or later, is its own", () => {
+    const wl = expandEventWorklist([multiAnchorRule], {
+      visits: [{ date: "2024-03-01", ref: "encounters:1" }, { date: "2024-06-10", ref: "encounters:2" }],
+      bursts: [
+        { date: "2024-03-02", ref: "drugs:1" },  // ED visit 3/1, prednisolone filled 3/2 -> same occasion
+        { date: "2024-03-08", ref: "drugs:2" },  // 7 days after -> still that occasion
+        { date: "2024-03-20", ref: "drugs:3" },  // 19 days after -> a new course
+        { date: "2024-06-05", ref: "drugs:4" },  // 5 days BEFORE a visit -> its own (the visit is its follow-up)
+      ],
+    });
+    expect(wl.map((e) => e.event_id)).toEqual([
+      "R-Followup@2024-03-01@encounters:1",
+      "R-Followup@2024-06-10@encounters:2",
+      "R-Followup@2024-03-20@drugs:3",
+      "R-Followup@2024-06-05@drugs:4",
+    ]);
+  });
+
   it("a missing anchor list yields zero anchored events (rollup will EXCLUDE), not a crash", () => {
     const wl = expandEventWorklist([anchoredRule], {});
     expect(wl).toEqual([]);

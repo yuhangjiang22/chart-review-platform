@@ -19,12 +19,23 @@ const agent: QuestionAnswer = {
 };
 
 describe("accepting an answer accepts its basis", () => {
-  it("Accept UNCHANGED keeps the evidence, reasoning and confidence", () => {
+  it("Accept UNCHANGED of an AGENT answer inherits its quotes and reasoning, stamped, but not its confidence", () => {
+    // The agent's answer sitting in question_answers is not the reviewer's own
+    // basis: it is endorsed, so it is stamped agent_draft, and a model's score is
+    // not a human's certainty. (This test used to pin confidence 0.9 and no stamp
+    // — the agent's reading presented as the reviewer's.)
     const out = acceptedBasis({ prior: agent, body: { answer: "assessed_and_addressed" } });
     expect(out.evidence).toHaveLength(1);
     expect(out.reasoning).toBe("problem list + plan");
-    expect(out.confidence).toBe(0.9);
-    // The prior held them itself, so nothing is being inherited here.
+    expect(out.confidence).toBeUndefined();
+    expect(out.evidence_from).toBe("agent_draft");
+  });
+
+  it("Accept UNCHANGED of the reviewer's OWN earlier answer keeps its basis as is", () => {
+    const mine: QuestionAnswer = { ...agent, source: "reviewer", confidence: 0.7 };
+    const out = acceptedBasis({ prior: mine, body: { answer: "assessed_and_addressed" } });
+    expect(out.evidence).toHaveLength(1);
+    expect(out.confidence).toBe(0.7);
     expect(out.evidence_from).toBeUndefined();
   });
 

@@ -58,6 +58,10 @@ export function toAnchorEntries(rows: unknown[]): AnchorEntry[] {
  *  `${name}:${i}` fallback id embeds the list index, and downstream rollup
  *  takes the FIRST non-concordant event's attribution. The ETL must emit
  *  entries date-ascending and stable — this function does not sort. */
+/** How far after a visit a steroid-course fill still belongs to that visit's
+ *  occasion. Mirrors derive_anchors.py's OCS_ASTHMA_ATTRIBUTION_DAYS. */
+export const SAME_OCCASION_DAYS = 7;
+
 export function expandEventWorklist(
   rules: RuleDefinition[],
   anchors: Record<string, AnchorEntry[]>,
@@ -70,7 +74,11 @@ export function expandEventWorklist(
     }
     const seen = new Set<string>();
     const lists = Array.isArray(rule.event_anchor) ? rule.event_anchor : [rule.event_anchor];
-    for (const name of lists) {
+    // Dates already claimed by an EARLIER list of this rule (the visit list,
+    // for the follow-up rule).
+    const earlierDates: number[] = [];
+    for (const [li, name] of lists.entries()) {
+      const thisList: number[] = [];
       for (const [i, a] of (anchors[name] ?? []).entries()) {
         const event_id = `${rule.rule_id}@${a.date}@${a.ref ?? `${name}:${i}`}`;
         // A dateless entry has no occasion to collide on, so it falls back to
@@ -78,13 +86,26 @@ export function expandEventWorklist(
         // into one.
         const occasion = a.date ? `${rule.rule_id}@${a.date}` : event_id;
         if (seen.has(occasion)) continue;
+        // SAME OCCASION, DIFFERENT DAY. A steroid course is dated by its FILL,
+        // which can trail the visit that prescribed it (the discharge lag the
+        // ETL's attribution window measures: OCS_ASTHMA_ATTRIBUTION_DAYS = 7 in
+        // derive_anchors.py). Keying on the date alone judged "was follow-up
+        // arranged" twice for an ED visit on 3/1 whose prednisolone was filled
+        // 3/2. A later-list anchor falling 0-7 days AFTER an earlier-list one is
+        // that occasion. Only after: a visit that FOLLOWS a course is its
+        // follow-up, not the same occasion.
+        const t = a.date ? Date.parse(a.date) : NaN;
+        if (li > 0 && Number.isFinite(t)
+            && earlierDates.some((v) => t >= v && t - v <= SAME_OCCASION_DAYS * 86_400_000)) continue;
         seen.add(occasion);
+        if (Number.isFinite(t)) thisList.push(t);
         out.push({
           event_id,
           rule_id: rule.rule_id,
           anchor: { type: name, date: a.date, origin: "omop", ref: a.ref, meta: a.meta },
         });
       }
+      earlierDates.push(...thisList);
     }
   }
   return out;
