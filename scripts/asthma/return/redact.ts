@@ -98,7 +98,10 @@ export type ColumnShape =
   | { kind: "checked" };    // already passed safeAnswer / reasonCode upstream
 
 const VERDICTS = ["CONCORDANT", "NON_CONCORDANT", "EXCLUDED", ""] as const;
-const SOURCES = ["agent", "reviewer", "derived", ""] as const;
+// Every value RuleVerdict.source / QuestionAnswer.source can carry. "rule_engine"
+// and "llm_judge" were missing, so every engine verdict became (OFF_ENUM) and
+// every package reported passed:false — which SITE-GUIDE says means "do not send".
+const SOURCES = ["agent", "reviewer", "derived", "rule_engine", "llm_judge", ""] as const;
 const ATTRIBUTIONS = [
   "DOCUMENTATION_GAP", "GUIDELINE_DEVIATION", "PATIENT_FACTOR", "SYSTEM_FACTOR", "",
 ] as const;

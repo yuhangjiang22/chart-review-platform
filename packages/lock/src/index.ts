@@ -13,10 +13,21 @@ export interface LockReadinessResult {
  * Accepts either:
  * - A single file (legacy compiled JSON): hashes the file content.
  * - A SKILL bundle directory: walks files in lexicographic order, hashes
- *   each file's relative path + content. Skips `versions/` and `_*` subdirs
- *   so version archives and ephemeral subdirs don't affect the SHA.
+ *   each file's relative path + content. Skips version archives and the
+ *   runtime state the server writes into the skill directory (RUNTIME_ENTRIES),
+ *   so only the rubric itself decides the SHA.
+ *
+ * `referencesFrom` hashes a session's rubric fork in place of the bundle's own
+ * `references/` — the fork is what a session's runs actually read
+ * (resolveRubricRoot), so it is what their SHA must describe.
  */
-export function computeTaskSha(bundlePathOrFile: string): string {
+// Written by the server into the skill directory at runtime, never part of the
+// rubric. `sessions/` was missing: creating a session (which forks the rubric
+// under it, with a manifest) changed the SHA, so a site's version check stopped
+// matching the coordinating centre's as soon as it started work.
+const RUNTIME_ENTRIES = new Set(["versions", "sessions", "pilots", "refinement_log.jsonl"]);
+
+export function computeTaskSha(bundlePathOrFile: string, opts: { referencesFrom?: string } = {}): string {
   const stat = fs.statSync(bundlePathOrFile);
   const hasher = createHash("sha256");
 
@@ -27,8 +38,9 @@ export function computeTaskSha(bundlePathOrFile: string): string {
       const out: string[] = [];
       for (const name of fs.readdirSync(dir).sort()) {
         // Skip ephemeral subdirs at any depth
-        if (name === "versions" || name.startsWith("_")) continue;
-        const full = path.join(dir, name);
+        if (RUNTIME_ENTRIES.has(name) || name.startsWith("_")) continue;
+        const full = !rel && name === "references" && opts.referencesFrom
+          ? opts.referencesFrom : path.join(dir, name);
         const r = rel ? `${rel}/${name}` : name;
         const s = fs.statSync(full);
         if (s.isDirectory()) out.push(...walk(full, r));
@@ -37,9 +49,12 @@ export function computeTaskSha(bundlePathOrFile: string): string {
       return out;
     }
     const files = walk(bundlePathOrFile);
+    const source = (r: string) => (opts.referencesFrom && r.startsWith("references/")
+      ? path.join(opts.referencesFrom, r.slice("references/".length))
+      : path.join(bundlePathOrFile, r));
     for (const r of files) {
       hasher.update(r + "\n");
-      hasher.update(fs.readFileSync(path.join(bundlePathOrFile, r)));
+      hasher.update(fs.readFileSync(source(r)));
       hasher.update("\n");
     }
   }

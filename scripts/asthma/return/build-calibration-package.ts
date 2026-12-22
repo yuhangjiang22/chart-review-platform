@@ -24,6 +24,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadAdherenceSkill } from "@chart-review/pipeline-extract-adherence";
 import { PLATFORM_ROOT } from "@chart-review/patients";
+import { guidelineDir, resolveRubricRoot, baselineRubricRoot } from "@chart-review/rubric";
+import { computeTaskSha } from "../../../server/lib/lock.js";
 import {
   computeAdherenceIaa, computePerEventMetrics, type EventSide,
 } from "@chart-review/eval-adherence-iaa";
@@ -124,7 +126,13 @@ function main(): void {
 
     const agentIds = Object.keys(d.agent_question_answers ?? {}).sort();
     const firstAgent = agentIds[0];
-    const aQ = firstAgent ? (d.agent_question_answers?.[firstAgent] ?? []) : [];
+    // Engine-derived values (T1-WorstControlLevel) and synthetic facts
+    // (_days_observed_before_index) are not answers anyone gave: the reviewer
+    // side never holds them, so pairing them scored a guaranteed disagreement
+    // per subject and pulled the question kappa down (0.923 -> 0.857 on 3
+    // subjects, reproduced 2026-12-22).
+    const aQ = (firstAgent ? (d.agent_question_answers?.[firstAgent] ?? []) : [])
+      .filter((q) => q.source !== "derived" && !q.question_id.startsWith("_"));
     const rQ = (d.question_answers ?? []).filter((q) => q.source === "reviewer");
     agentQ.set(sid, aQ); revQ.set(sid, rQ);
 
@@ -149,7 +157,7 @@ function main(): void {
     for (const e of ordered) {
       const n = (perRule.get(e.rule_id) ?? 0) + 1;
       perRule.set(e.rule_id, n);
-      seqOf.set(e.event_id, `${e.rule_id}#${n}`);
+      seqOf.set(`${sid}\u0000${e.event_id}`, `${e.rule_id}#${n}`);
     }
     // `anchored` and `origin` are REQUIRED by EventSide and are what the matcher
     // keys on; this used to build an `anchor` field instead and reach EventSide
@@ -202,7 +210,7 @@ function main(): void {
     n_disagreements: m.disagreements.length,
   }));
   const eventDisagreements = evt.per_rule.flatMap((m) => m.disagreements.map((x) => ({
-    subject_id: x.patient_id, event_key: seqOf.get(x.event_id) ?? `${m.rule_id}#?`,
+    subject_id: x.patient_id, event_key: seqOf.get(`${x.patient_id}\u0000${x.event_id}`) ?? `${m.rule_id}#?`,
     agent: x.a, reviewer: x.b,
   })));
 
@@ -240,6 +248,13 @@ function main(): void {
     agent_model: [...models].sort(),
     agent_backend: [...backends].sort(),
     session: args.session,
+    // The rubric this session's runs read (its fork of references/), so a
+    // calibration package can be matched to the deploy run it licenses.
+    rubric_sha: (() => {
+      const eff = resolveRubricRoot(args.task, args.session);
+      return computeTaskSha(guidelineDir(args.task),
+        eff !== baselineRubricRoot(args.task) ? { referencesFrom: path.join(eff, "references") } : {});
+    })(),
     n_subjects: subjectOf.size, n_reviewer_validated: validated, n_states: total,
     thresholds: { kappa_min: args.kappaMin, min_n_per_rule: args.minN },
     questions_kappa_macro: Number.isFinite(iaa.questions_kappa_macro) ? iaa.questions_kappa_macro : null,

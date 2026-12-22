@@ -427,6 +427,7 @@ export const jobsRoutes: RouteEntry[] = [
         rule_rollups?: RuleRollup[];
         rule_events_provenance?: RuleEventsProvenance;
         excluded?: boolean;
+        adherence_excluded?: boolean;
         exclusion_reason?: string;
         agent_model?: string; agent_backend?: string;
         task_kind?: string;
@@ -490,8 +491,13 @@ export const jobsRoutes: RouteEntry[] = [
         if (Array.isArray(draft.rule_rollups) && ruleRollups.length === 0) {
           ruleRollups = draft.rule_rollups;
         }
-        if (typeof draft.excluded === "boolean" && adherenceExcluded === undefined) {
-          adherenceExcluded = draft.excluded;
+        // The runner writes `adherence_excluded` (infra-batch-run runs.ts); this
+        // used to read only `excluded`, which nothing writes, so every import
+        // dropped the eligibility exclusion and re-scored ineligible patients.
+        const draftExcluded = typeof draft.adherence_excluded === "boolean" ? draft.adherence_excluded
+          : typeof draft.excluded === "boolean" ? draft.excluded : undefined;
+        if (draftExcluded !== undefined && adherenceExcluded === undefined) {
+          adherenceExcluded = draftExcluded;
           adherenceExclusionReason = draft.exclusion_reason;
         }
         // First-agent-wins, like the canonical answers it describes.

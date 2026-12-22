@@ -17,7 +17,8 @@ import path from "node:path";
 import type { RouteEntry } from "./router.js";
 import { PLATFORM_ROOT } from "@chart-review/patients";
 import { loadCompiledTask } from "@chart-review/tasks";
-import { phenotypeSkillDir } from "@chart-review/rubric";
+import { phenotypeSkillDir, resolveRubricRoot, baselineRubricRoot } from "@chart-review/rubric";
+import { computeTaskSha } from "./lib/lock.js";
 import { getSessionManifest } from "./lib/domain/iter/index.js";
 import { computePerformance } from "./performance-routes.js";
 
@@ -25,9 +26,9 @@ import { computePerformance } from "./performance-routes.js";
  *  package so the CLI deploy runs the EXACT prompts/rubric that were validated,
  *  not whatever the live skill happens to be later. Excludes pilots/ + sessions/
  *  (runtime state that carries PHI patient ids). */
-function snapshotSkillBundle(taskId: string, destSkillRoot: string): boolean {
+function snapshotSkillBundle(taskId: string, destSkillRoot: string, sessionId?: string): string | null {
   const src = phenotypeSkillDir(taskId);
-  if (!fs.existsSync(src)) return false;
+  if (!fs.existsSync(src)) return null;
   const dest = path.join(destSkillRoot, `chart-review-${taskId}`);
   fs.cpSync(src, dest, {
     recursive: true,
@@ -37,7 +38,19 @@ function snapshotSkillBundle(taskId: string, destSkillRoot: string): boolean {
       return top !== "pilots" && top !== "sessions";
     },
   });
-  return true;
+  // The session's own rubric, when it has one: calibration ran against the
+  // session's fork of references/ (resolveRubricRoot), so deploying the
+  // baseline's would run a rubric the calibration never validated — after a
+  // mid-round pull, or any edit made inside the session.
+  const effective = resolveRubricRoot(taskId, sessionId);
+  if (effective !== baselineRubricRoot(taskId) && fs.existsSync(path.join(effective, "references"))) {
+    fs.rmSync(path.join(dest, "references"), { recursive: true, force: true });
+    fs.cpSync(path.join(effective, "references"), path.join(dest, "references"), {
+      recursive: true,
+      filter: (s) => !path.relative(effective, s).split(path.sep).includes("versions"),
+    });
+  }
+  return computeTaskSha(dest);
 }
 
 const RUN_PROMPT_SUMMARY =
@@ -121,7 +134,8 @@ export const exportRoutes: RouteEntry[] = [
       // Freeze the rubric the agent will follow at deploy: copy the live skill
       // bundle into the package. deploy-runner points CHART_REVIEW_GUIDELINES_ROOT
       // here so it runs the validated prompts, not whatever the live skill is later.
-      const skillFrozen = snapshotSkillBundle(p.taskId, path.join(dir, "skill"));
+      const frozenSha = snapshotSkillBundle(p.taskId, path.join(dir, "skill"), sessionId ?? undefined);
+      const skillFrozen = frozenSha !== null;
 
       const goldPids = Object.keys(gold);
       writeJson(path.join(dir, "manifest.json"), {
@@ -131,6 +145,7 @@ export const exportRoutes: RouteEntry[] = [
         session_name: (session as { name?: string } | null)?.name ?? null,
         skill_snapshot_sha: (session as { skill_snapshot_sha?: string } | null)?.skill_snapshot_sha ?? null,
         rubric_frozen: skillFrozen,
+        rubric_sha: frozenSha,
         rubric_path: skillFrozen ? `skill/chart-review-${p.taskId}` : null,
         n_gold_patients: goldPids.length,
         gold_patient_ids: goldPids,

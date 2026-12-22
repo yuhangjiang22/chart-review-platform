@@ -33,11 +33,12 @@ async function main(): Promise<number> {
     options: {
       package: { type: "string" }, "data-dir": { type: "string" },
       out: { type: "string" }, agent: { type: "string" }, task: { type: "string" },
+      "include-synthetic": { type: "boolean" },
     },
   });
   const dataDir = values["data-dir"], outDir = values.out;
   if (!dataDir || !outDir) {
-    console.error("usage: deploy --data-dir <dir> --out <dir> [--package <dir>] [--task <id>] [--agent <id>]");
+    console.error("usage: deploy --data-dir <dir> --out <dir> [--package <dir>] [--task <id>] [--agent <id>] [--include-synthetic]");
     console.error("  --package omitted: uses the LATEST exported package for --task");
     return 2;
   }
@@ -88,7 +89,7 @@ async function main(): Promise<number> {
     console.error(`[deploy] ⚠ ${modelWarning}`);
   }
 
-  const patientIds = enumeratePatients(path.resolve(dataDir));
+  const patientIds = enumeratePatients(path.resolve(dataDir), { includeSynthetic: values["include-synthetic"] === true });
   if (patientIds.length === 0) { console.error("[deploy] no patients found under --data-dir"); return 2; }
   console.error(`[deploy] ${patientIds.length} patient(s) to run`);
 

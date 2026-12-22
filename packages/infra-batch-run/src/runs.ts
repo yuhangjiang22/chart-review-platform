@@ -833,7 +833,12 @@ export function startBatchRun(opts: StartBatchRunOptions): StartBatchRunResult {
   validateAgentSpec(specs);
 
   const guidelinePath = guidelineDir(opts.task_id);
-  const guidelineSha = computeTaskSha(guidelinePath);
+  // The SHA of the rubric this run actually reads: a session run reads the
+  // session's fork of references/ (resolveRubricRoot), not the baseline's.
+  const effectiveRoot = resolveRubricRoot(opts.task_id, opts.session_id);
+  const guidelineSha = computeTaskSha(guidelinePath,
+    effectiveRoot !== baselineRubricRoot(opts.task_id)
+      ? { referencesFrom: path.join(effectiveRoot, "references") } : {});
 
   // Resolve "server default" to the concrete provider name so the manifest
   // is self-describing forever. Without this, a null `provider` is ambiguous

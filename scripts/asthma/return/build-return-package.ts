@@ -370,10 +370,14 @@ function main(): void {
   for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), body);
 
   // Crosswalk OUTSIDE the package directory, so "send the folder" cannot send it.
+  // Written WITHOUT the column-shape check: it is the one file that must carry
+  // the site's own patient ids (it never leaves the site), and going through
+  // csv() replaced every id with (UNDECLARED_COLUMN) and counted 1 rejection per
+  // subject against the package's passed flag.
   const crosswalk = path.join(args.out, `${pkgId}.crosswalk.LOCAL-ONLY.csv`);
-  fs.writeFileSync(crosswalk, csv(
-    [...subjectOf.entries()].map(([pid, sid]) => ({ subject_id: sid, local_patient_id: pid })),
-    ["subject_id", "local_patient_id"]));
+  const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  fs.writeFileSync(crosswalk, ["subject_id,local_patient_id",
+    ...[...subjectOf.entries()].map(([pid, sid]) => `${q(sid)},${q(pid)}`)].join("\n") + "\n");
 
   console.log(`\nreturn package: ${dir}`);
   for (const name of Object.keys(files)) {
@@ -381,7 +385,14 @@ function main(): void {
   }
   console.log(`\n   subjects ${subjectOf.size} · verdicts ${verdicts.length} · events ${events.length} `
     + `· answers ${answers.length} · values dropped ${drops.length}`);
-  console.log(`   exit check PASSED`);
+  const passed = findings.length === 0 && columnRejections.length === 0;
+  if (passed) console.log(`   exit check PASSED`);
+  else {
+    console.error(`   exit check: ${columnRejections.length} value(s) did not fit their column and were `
+      + `replaced by a marker — phi_check.json says passed:false. Send phi_check.json to the `
+      + `coordinating centre before sending the package.`);
+    for (const r of columnRejections.slice(0, 10)) console.error(`      ${r.file} ${r.column}: ${r.value}`);
+  }
   console.log(`\nLOCAL ONLY, do not send: ${crosswalk}`);
 }
 

@@ -12,11 +12,19 @@
 // has to be runnable, which means it has to live somewhere it can be tested.
 //
 // Usage:
-//   npx tsx scripts/asthma/rubric-sha.ts [task-id]
+//   npx tsx scripts/asthma/rubric-sha.ts [task-id] [--session <id>]
+//
+// With --session, the SHA of the rubric that session's runs read (its fork of
+// references/), which is what its packages record.
 
+import path from "node:path";
 import { computeTaskSha } from "../../server/lib/lock.js";
-import { guidelineDir } from "@chart-review/rubric";
+import { guidelineDir, resolveRubricRoot, baselineRubricRoot } from "@chart-review/rubric";
 
-const taskId = process.argv[2] ?? "asthma-adherence";
-const dir = guidelineDir(taskId);
-process.stdout.write(`${computeTaskSha(dir)}\n`);
+const argv = process.argv.slice(2);
+const si = argv.indexOf("--session");
+const session = si >= 0 ? argv[si + 1] : undefined;
+const taskId = argv.find((a, i) => !a.startsWith("--") && (si < 0 || i !== si + 1)) ?? "asthma-adherence";
+const eff = resolveRubricRoot(taskId, session);
+process.stdout.write(`${computeTaskSha(guidelineDir(taskId),
+  eff !== baselineRubricRoot(taskId) ? { referencesFrom: path.join(eff, "references") } : {})}\n`);

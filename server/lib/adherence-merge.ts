@@ -11,7 +11,7 @@ import type {
 } from "@chart-review/platform-types";
 import {
   evaluateAllRuleEvents, evaluateRule, compileRule, isAnswered, periodRequiredQuestions,
-  absenceTestedQuestions, type RuleDefinition,
+  absenceTestedQuestions, DERIVED_WORST_CONTROL_QID, type RuleDefinition,
 } from "@chart-review/rule-engine";
 
 /** Fold a recomputation's rule verdicts into the stored ones.
@@ -133,7 +133,7 @@ export function reconcileAdherenceImport(
     return fresh ? { ...fresh, source: e.source, ts: e.ts } : e;
   });
 
-  const derivedIds = new Set(res.derived_answers.map((a) => a.question_id));
+  const derivedIds = new Set([DERIVED_WORST_CONTROL_QID, ...res.derived_answers.map((a) => a.question_id)]);
   const verdicts = mergeRecomputedVerdicts(
     state.rule_verdicts ?? [], res.rule_verdicts,
     new Set(res.rule_verdicts.map((v) => v.rule_id)),
@@ -223,7 +223,7 @@ export function applyEligibilityGate(state: GatedState, rules: RuleDefinition[])
       });
       state.rule_rollups = res.rule_rollups;
       state.rule_verdicts = mergeRecomputedVerdicts(state.rule_verdicts ?? [], res.rule_verdicts, allIds);
-      const derivedIds = new Set(res.derived_answers.map((a) => a.question_id));
+      const derivedIds = new Set([DERIVED_WORST_CONTROL_QID, ...res.derived_answers.map((a) => a.question_id)]);
       state.question_answers = [
         ...(state.question_answers ?? []).filter((a) => !derivedIds.has(a.question_id)),
         ...res.derived_answers,
