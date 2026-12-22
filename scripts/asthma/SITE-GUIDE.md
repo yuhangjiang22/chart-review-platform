@@ -27,7 +27,7 @@ which is the sensible order.
 
 | | |
 |---|---|
-| Node 20+ | `npm ci` |
+| Node 22.12+ | `npm ci` (the UI build needs Node 20.19+, the test suite 22.12+) |
 | Python 3.9+ with DuckDB | `python3 -m pip install duckdb` — the extraction scripts only |
 | read access to your CDM | plus the note text; see the adapter contract below |
 
@@ -391,7 +391,8 @@ npm run dev            # server + UI
 In the UI: create a session, add the calibration patients as its cohort, run the
 agent, then work through each patient in the review pane.
 
-What the annotator does per patient, in the order the pane presents it:
+What the annotator does per patient, in the order the pane presents it (the
+question-by-question rules are in [`ANNOTATOR-GUIDE.md`](ANNOTATOR-GUIDE.md)):
 
 1. **Eligibility** — confirm the patient belongs in the audit at all.
 2. **Events** — each row is one visit or one obligation. Answer the questions on
@@ -399,6 +400,9 @@ What the annotator does per patient, in the order the pane presents it:
    agreeing that a requirement does not apply is a judgment, and the patient is
    not complete until every event carries one.
 3. **Period questions** — the ones that describe the whole window.
+4. **Rule results** — last. A saved result is held against later answer edits
+   when it was an override, and its cause reads an answer given late, so
+   confirming rules before the answers are final can leave them stale.
 
 Two things worth knowing:
 
