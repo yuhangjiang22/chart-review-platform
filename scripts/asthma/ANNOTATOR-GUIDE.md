@@ -94,7 +94,7 @@ The control picture as of that row's date. Judge each visit on its own — do no
 T1-WorstControlLevel is computed from the control levels on all event rows — the worst of them — and shown above the patient-level questions. Rows marked not evaluable and 'undetermined' answers are left out; if no row has a level, it is blank. Use it as shown; do not re-derive it.
 
 - T1-ComorbidityAssessed: record what the chart shows. It has no not_applicable option — a patient whose worst level is well_controlled is excluded from that rule automatically.
-- T2-SpecialtyReferral: answer not_indicated only when the worst level is well_controlled AND the patient is below Step 4.
+- T2-SpecialtyReferral: answer not_indicated only when the worst level is well_controlled AND the patient is below Step 3 (ages 2-4) or below Step 4 (ages 5-17).
 
 ## 4. Confirming rule results
 
@@ -109,7 +109,7 @@ The pane lists each guideline rule by its ID (for example R-T2-WrittenActionPlan
 
 | Question | Asked | Allowed answers | How to decide |
 |---|---|---|---|
-| T0-AsthmaDx | Patient | true / false | An active asthma diagnosis (ICD-10 J45.x or equivalent prose) documented at any point in the observation window. Prose such as 'asthma' or 'reactive airway disease' counts only when paired with an asthma ICD code. Not from inhaler use alone. |
+| T0-AsthmaDx | Patient | true / false | The cohort admits only patients with at least two visits in the observation window that carry an asthma diagnosis code, so this is normally true. Answer false only when the chart documents that asthma was ruled out or the diagnosis is wrong. 'Reactive airway disease' alone, or inhaler use alone, is not an asthma diagnosis. |
 | T0-AgeOk | Patient | true / false | Age 2-17 inclusive at the index date. |
 | T0-AgeBand | Patient | age_2_4 / age_5_11 / age_12_17 | NAEPP age band at the index date. Selects the control test (C-ACT 5-11, ACT 12-17, none for 2-4) and the stepwise table. |
 | T0-LookbackHasNotes | Patient | true / false | Eligibility check, not a care measure. ≥ 2 asthma-related encounters in the window (primary care, specialty, urgent care or ED; not inpatient, telephone or administrative), at least one of them outpatient (non-ED). Failing excludes the patient; it is never a care gap. |
@@ -124,6 +124,6 @@ The pane lists each guideline rule by its ID (for example R-T2-WrittenActionPlan
 | T2-WrittenActionPlan | Patient | true / false | True only if a written asthma action plan is documented as GIVEN or REVIEWED for this patient in the window. Generic printed instructions that mention action plans do not count. Not found = false. |
 | T2-FollowupScheduled | Event | true / false | See Section 3.2. |
 | T2-InhalerTechniqueChecked | Patient | assessed_correct / assessed_corrected / not_assessed | Inhaler technique assessed in the window (MDI with spacer, DPI or nebulizer). assessed_corrected = errors found and coaching given. |
-| T2-SpecialtyReferral | Patient | referred / not_referred / not_indicated | For a patient not well controlled at some visit, or on Step 4+: is a referral to allergy/immunology or pulmonology documented? An actual specialty visit counts as referred. not_indicated only when the worst control level is well_controlled and the patient is below Step 4. |
+| T2-SpecialtyReferral | Patient | referred / not_referred / not_indicated | For a patient not well controlled at some visit, or on Step 3+ (ages 2-4) / Step 4+ (ages 5-17): is a referral to allergy/immunology or pulmonology documented? An actual specialty visit counts as referred. not_indicated only when the worst control level is well_controlled and the patient is below that step (EPR-3: specialist consult at step 3+ for ages 0-4, step 4+ from age 5). |
 | T2-ComorbidityAddressed | Patient | addressed / acknowledged_not_addressed / not_applicable | If a comorbidity was assessed: is there a management plan (referral, treatment such as PPI or intranasal steroid, counseling, influenza vaccination)? not_applicable when T1-ComorbidityAssessed = not_assessed. |
 | T2-ContraindicationDocumented | Patient | contraindication / patient_refusal / pending_followup / system_barrier / not_documented / not_applicable | One answer per patient. When there is a gap — no controller prescribed where one was owed, or a regimen that does not match step therapy — is its reason documented? It supplies the cause for both controller rules and for step therapy. contraindication (e.g. intolerance), patient_refusal, pending_followup (clinician deferred, e.g. 'reassess next visit'), system_barrier (insurance, cost, formulary, prior authorization), not_documented (the chart is silent — not a default for 'did not look'). not_applicable only when there is no gap to explain; it does not mean 'no controller needed', and the pane refuses it when a row says no controller was prescribed. |

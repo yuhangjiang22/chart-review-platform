@@ -158,10 +158,10 @@ rules:
     description: >-
       Not-well-controlled (T1-WorstControlLevel — the worst level at any visit
       in the period — in not_well_controlled / very_poorly_controlled) or
-      Step 4+ patients have a documented specialty referral OR are already
+      Step 4+ patients (Step 3+ at ages 2-4) have a documented specialty referral OR are already
       receiving specialty care (an actual pulmonology / allergy-immunology
-      visit in the encounters data counts). Well-controlled, sub-Step-4
-      patients are excluded (referral not indicated). Unlike the comorbidity
+      visit in the encounters data counts). Well-controlled patients below the
+      age band's step threshold are excluded (referral not indicated). Unlike the comorbidity
       rule, the exclusion stays on the ANSWER here rather than moving into
       excluded_if: the Step-4+ arm of the indication has no question backing
       it (nothing records the patient's step), so the engine cannot decide

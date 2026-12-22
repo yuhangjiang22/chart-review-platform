@@ -454,7 +454,7 @@ function writeGuards(opts: {
       return err(
         `this patient's own per-event control levels make them ${worst}, so specialty `
         + "referral IS indicated — \"not_indicated\" only applies to a patient who is well "
-        + "controlled at every visit AND below Step 4. Answer \"not_referred\" if no "
+        + "controlled at every visit AND below Step 4 (Step 3 at ages 2-4). Answer \"not_referred\" if no "
         + "referral is documented.",
         { error_code: "contradicts_control_level", worst_control_level: worst },
       );
