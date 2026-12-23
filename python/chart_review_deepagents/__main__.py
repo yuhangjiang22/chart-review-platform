@@ -113,7 +113,8 @@ async def run(spec: dict) -> None:
         skills = spec.get("skills") or []
         if skills:
             from deepagents.backends.filesystem import FilesystemBackend
-            skills_root = os.path.join(
+            # Mirrors guidelinesRoot() on the TS side: CHART_REVIEW_GUIDELINES_ROOT wins.
+            skills_root = os.environ.get("CHART_REVIEW_GUIDELINES_ROOT") or os.path.join(
                 os.environ.get("CHART_REVIEW_PLATFORM_ROOT", "."), ".claude", "skills"
             )
             agent_kwargs["backend"] = FilesystemBackend(root_dir=skills_root, virtual_mode=True)
@@ -167,6 +168,8 @@ async def run(spec: dict) -> None:
             # MCP review_state) or the run's success/error tally.
             emit({"type": "text", "text": "Agent started — reading the chart and rubric…"})
             final_msgs, last_text = await _stream_once(agent, spec["prompt"], config)
+            final_msgs, last_text = await _continue_if_unfinished(
+                agent, final_msgs, last_text, config, int(spec.get("max_continues", 2)))
     _log_usage(spec, final_msgs)
     emit({"type": "result", "result": last_text})
 
@@ -344,7 +347,31 @@ async def _score_groups(agent, per_group, case_facts: dict, max_attempts: int, c
     return prior, final_msgs
 
 
-async def _stream_once(agent, user_content: str, config: dict, stop_on_set_field: bool = False):
+CONTINUE_PROMPT = (
+    "You ended your turn without calling a tool, but the review is not finished "
+    "(set_review_status has not been called). Do not describe what you will do next — "
+    "do it now by calling the tools. Finish every remaining field with "
+    "set_field_assessment, then call set_summary and set_review_status.")
+
+
+async def _continue_if_unfinished(agent, msgs, last_text: str, config: dict, max_continues: int):
+    """Resume a conversation that stopped on a text-only turn before the review was
+    finished. Open-weight models sometimes announce the next step ("Let me read the
+    remaining notes…") without emitting the tool call, which ends the agent loop with
+    nothing written. A run that called set_review_status is finished and is never
+    resumed, so models that always close the review (the Azure GPT lane) are unaffected."""
+    from .messages_util import called_tool
+
+    for i in range(1, max_continues + 1):
+        if called_tool(msgs, "set_review_status"):
+            break
+        emit({"type": "text", "text": f"Agent stopped before finishing — continuing ({i}/{max_continues})"})
+        msgs, last_text = await _stream_once(agent, CONTINUE_PROMPT, config, history=msgs)
+    return msgs, last_text
+
+
+async def _stream_once(agent, user_content: str, config: dict, stop_on_set_field: bool = False,
+                       history=None):
     """Run one agent conversation; emit new events as they arrive; return (final_msgs, last_text).
 
     stop_on_set_field: when True, stop as soon as a set_field_assessment write has
@@ -354,11 +381,12 @@ async def _stream_once(agent, user_content: str, config: dict, stop_on_set_field
     write executes first."""
     from .messages_util import set_field_committed
 
-    seen = 0
-    final_msgs = []
+    history = list(history or [])
+    seen = len(history)  # prior turns were already emitted
+    final_msgs = history
     last_text = ""
     async for chunk in agent.astream(
-        {"messages": [{"role": "user", "content": user_content}]},
+        {"messages": history + [{"role": "user", "content": user_content}]},
         stream_mode="values", config=config,
     ):
         msgs = chunk.get("messages", [])

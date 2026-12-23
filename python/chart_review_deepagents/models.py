@@ -33,6 +33,83 @@ class _RetryingModelMixin:
         )
 
 
+class _ReasoningCaptureMixin:
+    """Put back the model's thinking, which langchain_openai throws away.
+
+    `langchain_openai` targets the official OpenAI response schema; its
+    `_convert_dict_to_message` copies only `function_call` and `audio` into
+    `additional_kwargs`. A vLLM server started with `--reasoning-parser`
+    splits the model's chain of thought out of `content` into a sibling field
+    — `reasoning` on vLLM 0.31, `reasoning_content` on earlier builds — and
+    that field is dropped before any caller can see it. The 2026-10-26 Qwen
+    run lost every chain of thought this way: the transcripts contain tool
+    calls and commit-time rationales and no thinking at all.
+
+    Re-read the raw response and hang the text back on the message under the
+    stable key `reasoning_content`, whichever name the server used. Capturing
+    is best-effort: nothing here may fail a run.
+    """
+
+    # vLLM >=0.31 renamed the field. Tried in this order, first hit wins, so
+    # `reasoning` (the current spelling) takes precedence over the legacy
+    # `reasoning_content` if a server ever sends both.
+    _REASONING_KEYS = ("reasoning", "reasoning_content")
+
+    def _create_chat_result(self, response, generation_info=None):
+        result = super()._create_chat_result(response, generation_info)
+        if not result.generations:
+            return result
+
+        # The token count is the ONLY thing that distinguishes "the model did
+        # not think" from "we failed to capture what it thought", so it is
+        # extracted in its own try: a failure in the text path must not take
+        # the discriminator down with it. Every generation then carries an
+        # explicit `reasoning_capture` status, so a downstream count of zero
+        # reasoning events is self-describing instead of ambiguous.
+        raw = None
+        try:
+            if isinstance(response, dict):
+                raw = response
+            else:
+                raw = response.model_dump(
+                    exclude={"choices": {"__all__": {"message": {"parsed"}}}},
+                    warnings=False,
+                )
+            tokens = ((raw.get("usage") or {})
+                      .get("completion_tokens_details") or {}).get("reasoning_tokens")
+            if tokens:
+                result.generations[0].message.additional_kwargs["reasoning_tokens"] = tokens
+        except Exception as e:  # noqa: BLE001 — capture may never fail a run
+            self._mark_capture(result, f"error:{type(e).__name__}")
+            return result
+
+        try:
+            choices = (raw or {}).get("choices") or []
+            for gen, choice in zip(result.generations, choices):
+                msg = (choice or {}).get("message") or {}
+                text = next(
+                    (msg[k] for k in self._REASONING_KEYS
+                     if isinstance(msg.get(k), str) and msg[k].strip()),
+                    None,
+                )
+                if text:
+                    gen.message.additional_kwargs["reasoning_content"] = text
+                    gen.message.additional_kwargs["reasoning_capture"] = "ok"
+                else:
+                    gen.message.additional_kwargs["reasoning_capture"] = "absent"
+        except Exception as e:  # noqa: BLE001 — capture may never fail a run
+            self._mark_capture(result, f"error:{type(e).__name__}")
+        return result
+
+    @staticmethod
+    def _mark_capture(result, status):
+        """Record why no reasoning is attached, on every generation that has
+        not already been marked. Written once per failure so the transcript
+        says which of the three states it is in."""
+        for gen in result.generations:
+            gen.message.additional_kwargs.setdefault("reasoning_capture", status)
+
+
 def make_model(model_key=None, serial_tool_calls=True):
     """Build a LangChain chat model for a registry key. When model_key is None,
     use the registry's default entry. The registry resolves the key to a
@@ -105,7 +182,7 @@ def make_model(model_key=None, serial_tool_calls=True):
         return cls(**kwargs)
     from langchain_openai import ChatOpenAI
 
-    class _RetryingChatOpenAI(_RetryingModelMixin, ChatOpenAI):
+    class _RetryingChatOpenAI(_RetryingModelMixin, _ReasoningCaptureMixin, ChatOpenAI):
         pass
 
     kwargs = dict(
@@ -115,6 +192,15 @@ def make_model(model_key=None, serial_tool_calls=True):
         temperature=0,
         # See note above — absorbs transient vLLM 429s instead of crashing.
         max_retries=12,
+        # Pin the non-streaming path. ChatOpenAI._stream/_astream bypass BOTH
+        # mixins: reasoning capture goes through _create_chat_result, which
+        # streaming never calls, and the gateway-504 retry in _RetryingModelMixin
+        # wraps _generate/_agenerate, which streaming never calls either. Today
+        # nothing enables streaming (stream_mode="values" attaches no message
+        # handler), but adding "messages" to stream_mode for live token display
+        # would silently discard every chain of thought with no error. This
+        # turns that documented assumption into an enforced one.
+        disable_streaming=True,
     )
     kwargs.update(conn.get("sampling") or {})
     model = _RetryingChatOpenAI(**kwargs)

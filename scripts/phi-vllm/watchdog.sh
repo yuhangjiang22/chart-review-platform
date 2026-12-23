@@ -17,9 +17,15 @@ for name in $(squeue -u $USER -h -o %j | grep '^phi_vllm_' | sort -u); do
     scontrol update JobId=$j StartTime=now && echo "[$(date +%F_%T)] watchdog released $j ($name: no server running)" >> $P/logs/watchdog.log
   done
 done
+# Held-job guard: a job whose node failed to load the user environment is
+# requeued and HELD (priority 0) and never starts on its own (2026-12-02: all
+# six server chains silently stalled this way for 5 days). Release it.
+for j in $(squeue -u $USER -h -o "%i %j %r" | awk '$2 ~ /^phi_vllm_/ && $3 ~ /held/i {print $1}'); do
+  scontrol release $j && echo "[$(date +%F_%T)] watchdog released held job $j" >> $P/logs/watchdog.log
+done
 squeue -u $USER -h -n phi_vllm_srv | grep -q . && exit 0
 case "$(cat $P/preset 2>/dev/null || echo qwen27)" in
-  qwen27) SB=(--partition=h100-single --gres=gpu:h100:1 --cpus-per-task=24 --mem=370G) ;;
+  qwen27) SB=(--partition=h100-single,h100-multi --gres=gpu:h100:1 --cpus-per-task=24 --mem=370G) ;;
   *)      SB=(--partition=h100-multi  --gres=gpu:h100:4 --cpus-per-task=64 --mem=0) ;;
 esac
 J=$(sbatch --parsable "${SB[@]}" "$@" $SELF) && echo "[$(date +%F_%T)] watchdog started $J" >> $P/logs/watchdog.log

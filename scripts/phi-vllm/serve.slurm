@@ -47,7 +47,7 @@ export APPTAINERENV_HF_HOME=/hf APPTAINERENV_HF_HUB_OFFLINE=1
 
 case "$PRESET" in
   qwen27) MODEL=Qwen/Qwen3.8-27B-FP8; SIF=$P/sif/vllm-v0.31.0.sif
-          SB=(--partition=h100-single --gres=gpu:h100:1 --cpus-per-task=24 --mem=370G)
+          SB=(--partition=h100-single,h100-multi --gres=gpu:h100:1 --cpus-per-task=24 --mem=370G)
           ARGS=(--tensor-parallel-size 1 --gpu-memory-utilization 0.92 --max-model-len 131072
                 --max-num-seqs 8 --enable-prefix-caching --tool-call-parser qwen3_coder --reasoning-parser qwen3) ;;
   qwen38) MODEL=Qwen/Qwen3.8-Flash-Next-FP8; SIF=$P/sif/vllm-v0.31.0.sif

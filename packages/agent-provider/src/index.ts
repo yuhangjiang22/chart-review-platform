@@ -38,6 +38,16 @@ export type AgentEvent =
     }
   | { type: "text"; text: string }
   | {
+      /** The model's chain of thought, when the server exposes it in a field
+       *  separate from `content` (vLLM `--reasoning-parser`). Captured by
+       *  _ReasoningCaptureMixin in python/chart_review_deepagents/models.py;
+       *  before 2026-10-29 it was discarded and never reached a transcript. */
+      type: "reasoning";
+      text: string;
+      /** Server-reported reasoning token count, when available. */
+      tokens?: number;
+    }
+  | {
       type: "result";
       /** Final assistant text (when the SDK provides one). */
       result?: string;

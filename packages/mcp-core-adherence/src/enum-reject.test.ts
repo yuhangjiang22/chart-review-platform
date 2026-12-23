@@ -47,6 +47,14 @@ beforeAll(() => {
     "    tier: 0",
     "    text: stage at diagnosis",
     "    answer_schema: { type: string, enum: [\"I\", \"II\", \"III\", \"IV\", unknown] }",
+    "  - question_id: MT0s",
+    "    tier: 0",
+    "    text: were >= 3 canisters dispensed",
+    "    answer_schema: { type: string, enum: [\"true\", \"false\", not_applicable] }",
+    "  - question_id: MT0b",
+    "    tier: 0",
+    "    text: was a multidisciplinary tumor board held",
+    "    answer_schema: { type: string, enum: [true, false, unclear] }",
     "  - question_id: MT10",
     "    tier: 4",
     "    text: days from diagnosis to first-line therapy",
@@ -102,6 +110,34 @@ describe("an out-of-enum answer is rejected, not silently nulled", () => {
 
   it("still accepts an explicit null — 'I could not determine this'", async () => {
     expect((await write("MT0c", null)).ok).toBe(true);
+  });
+
+  // The mirror of the boolean-question coercion: a string enum of "true"/"false"
+  // reads as yes/no to the model, which sends a JSON boolean. Rejecting it made
+  // "false" unreachable through the tool (asthma T1-SABAOveruse, 2026-10-14).
+  it("accepts a JSON boolean for a \"true\"/\"false\" string enum", async () => {
+    const r = await write("MT0s", false);
+    expect(r.ok).toBe(true);
+    expect(r.answer).toBe("false");
+  });
+
+  it("accepts a JSON true the same way", async () => {
+    const r = await write("MT0s", true);
+    expect(r.ok).toBe(true);
+    expect(r.answer).toBe("true");
+  });
+
+  // The other spelling: an UNQUOTED true/false enum (lung, psma, crc) parses as
+  // real booleans, so an agent that sends the string "false" hits the same wall.
+  it("accepts the string \"false\" for an unquoted true/false enum", async () => {
+    const r = await write("MT0b", "false");
+    expect(r.ok).toBe(true);
+    expect(r.answer).toBe(false);
+  });
+
+  it("still rejects a boolean whose stringified form is not permitted", async () => {
+    const r = await write("MT0c", true);
+    expect(r.ok).toBe(false);
   });
 
   it("rejects a non-numeric answer to a number question", async () => {

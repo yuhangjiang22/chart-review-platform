@@ -27,5 +27,14 @@
     "api_key_env": "AZURE_OPENAI_API_KEY",
     "api_version_env": "AZURE_OPENAI_API_VERSION_LUNA",
     "omit_temperature": true
+  },
+  "phi-vllm": {
+    "backend": "vllm",
+    "base_url_env": "PHI_VLLM_BASE_URL",
+    "api_key_env": "PHI_VLLM_API_KEY",
+    "sampling_env": "PHI_VLLM_SAMPLING",
+    "model": "phi-model",
+    "label": "PHI lane: on-prem vLLM (scripts/phi-vllm/serve.slurm)",
+    "sampling": {"temperature": null, "max_tokens": 32768, "reasoning_effort": "medium"}
   }
 }

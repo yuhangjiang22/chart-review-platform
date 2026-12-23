@@ -93,3 +93,7 @@ docs/*
 
 # brainstorming visual-companion sessions
 /.superpowers/
+
+# Python bytecode from the scripts/ helpers
+__pycache__/
+*.pyc

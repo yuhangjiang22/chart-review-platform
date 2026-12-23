@@ -46,6 +46,16 @@ def fields_written(msgs: Iterable) -> Set[str]:
     return out
 
 
+def called_tool(msgs: Iterable, name: str) -> bool:
+    """True if the agent issued a call to tool `name` anywhere in this conversation."""
+    for m in msgs:
+        if isinstance(m, AIMessage):
+            for tc in (getattr(m, "tool_calls", None) or []):
+                if tc.get("name") == name:
+                    return True
+    return False
+
+
 def field_answers(msgs) -> dict:
     """{field_id: answer} the agent wrote via set_field_assessment (last write wins)."""
     out = {}

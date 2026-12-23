@@ -242,6 +242,31 @@ function coerce(raw: unknown, q: QuestionDefinition): Coerced {
       reject: `expects a number, got ${JSON.stringify(raw)}. Pass null if the chart does not support a value.`,
     };
   }
+  // YES/NO-PLUS-A-THIRD-OUTCOME ENUMS: MATCH ACROSS THE JSON TYPE, NOT ONLY WITHIN IT.
+  //
+  // A question whose enum is true/false plus a third value ("not_applicable",
+  // "unclear") is a boolean question to the model, which sends a JSON boolean —
+  // but whether the enum's own members are booleans or the strings "true"/"false"
+  // is decided by whether the rubric author quoted them in YAML. The two spell
+  // the same clinical answer and the agent cannot see which it got.
+  //
+  // Live case (asthma-adherence T1-SABAOveruse, 2026-10-14, 30 real patients):
+  // enum ["true", "false", "not_applicable"], quoted. Every patient whose answer
+  // was "false" failed here. The agent retried up to six times, narrated that it
+  // was "passing the string", sent the boolean again, and finally stored null or
+  // not_applicable — turning a reviewed negative into missing data in the one
+  // rule that depends on that distinction. The unquoted spelling (lung MT0a/MT1/
+  // ..., psma PC0b/..., crc A16) has the same hole facing the other way.
+  //
+  // So: before rejecting, look for an enum member with the same text. Exactly one
+  // match is a spelling difference, not a mistake — store the member as the
+  // rubric spells it. An out-of-enum value still rejects, which is the guard the
+  // test file above this one exists to protect.
+  if (s.enum && !s.enum.includes(raw as string | number | boolean)
+      && (typeof raw === "string" || typeof raw === "boolean" || typeof raw === "number")) {
+    const same = s.enum.filter((e) => String(e) === String(raw));
+    if (same.length === 1) return { ok: true, value: same[0] as QuestionAnswer["answer"] };
+  }
   if (s.enum && !s.enum.includes(raw as string | number | boolean)) {
     return {
       ok: false,

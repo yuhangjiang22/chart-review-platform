@@ -50,7 +50,7 @@ export interface RunSpec {
   per_group_max_attempts?: number;
 }
 
-const KNOWN_EVENT_TYPES = new Set(["tool_use", "tool_result", "text", "result", "error"]);
+const KNOWN_EVENT_TYPES = new Set(["tool_use", "tool_result", "text", "reasoning", "result", "error"]);
 
 // Monotonic per-process counter so concurrent runs NEVER share a runspec path.
 // The old `${pid}-${Date.now()}` key collided when two agents started in the
