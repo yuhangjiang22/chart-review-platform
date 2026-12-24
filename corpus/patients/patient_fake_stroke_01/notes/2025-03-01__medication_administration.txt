@@ -1,0 +1,6 @@
+MEDICATION ADMINISTRATION RECORD
+Date: 2025-03-01
+
+10:40  aspirin 325 mg by mouth, once. Given.
+10:45  clopidogrel 300 mg by mouth, once (loading dose). Given.
+12:00  atorvastatin 80 mg by mouth. Given.

@@ -1,0 +1,19 @@
+# EXAMPLE. S1, S2: does the rule apply, and is there a reason not to treat.
+questions:
+  - question_id: S1
+    text: "Does the patient fall under the rule: minor ischaemic stroke or high-risk TIA, not caused by a heart clot (cardioembolic)?"
+    tier: 0
+    answer_schema:
+      type: string
+      enum: ["yes", "no", "unclear"]
+    guideline_reference: "EXAMPLE definition, to be set by the clinical team."
+    retrieval_hints: "Emergency physician note and neurology consult. EXAMPLE definition: minor stroke = NIHSS 3 or less; high-risk TIA = ABCD2 4 or more; cardioembolic = atrial fibrillation or another cardiac source named as the cause."
+
+  - question_id: S2
+    text: "Is there a documented reason not to give dual antiplatelet therapy (already on an anticoagulant, a history of bleeding, other)?"
+    tier: 0
+    answer_schema:
+      type: string
+      enum: ["yes", "no", "unclear"]
+    guideline_reference: "EXAMPLE list, to be set by the clinical team."
+    retrieval_hints: "Medication list, past medical history, neurology consult. A reason counts only when the note states it; a medication that is not an anticoagulant is not a reason."

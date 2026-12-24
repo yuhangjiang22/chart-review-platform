@@ -1,0 +1,21 @@
+task_type: adherence
+task_kind: adherence
+uses_structured_data: false
+manual_version: 0.1.0-example
+source_document_sha: sha256:stroke-dapt-example
+status: draft
+review_unit: patient
+overview_prose: >-
+  EXAMPLE TASK. Dual antiplatelet therapy after minor ischaemic stroke or
+  high-risk TIA: the agent answers six questions about one emergency department
+  visit (does the rule apply, is there a reason not to treat, time last known
+  well, therapy time and dose, given within 24 hours, documented reason if not)
+  and two control questions that only compare timestamps. Every wording, value
+  and definition here is a placeholder to be replaced by the site's clinical
+  team; the folder shows the format of a question task.
+final_output: rule_verdicts
+phases:
+  - author
+  - try
+  - validate
+  - decide

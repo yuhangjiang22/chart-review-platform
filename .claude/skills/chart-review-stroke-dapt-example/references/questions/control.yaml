@@ -1,0 +1,19 @@
+# EXAMPLE. Control questions: two recorded times each, no clinical judgement.
+questions:
+  - question_id: C1
+    text: "Was neurology at the bedside within 30 minutes of arrival?"
+    tier: 1
+    answer_schema:
+      type: string
+      enum: ["yes", "no", "unclear"]
+    guideline_reference: "EXAMPLE step and target. The site names a pathway step whose time is recorded."
+    retrieval_hints: "Arrival time in the triage note; the time neurology saw the patient in the physician note or the consult."
+
+  - question_id: C2
+    text: "Was head imaging completed within 25 minutes of arrival?"
+    tier: 1
+    answer_schema:
+      type: string
+      enum: ["yes", "no", "unclear"]
+    guideline_reference: "EXAMPLE target."
+    retrieval_hints: "Arrival time in the triage note; imaging completion time in the physician note or the imaging report. An order time is not a completion time."

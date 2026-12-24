@@ -1,0 +1,20 @@
+task_type: adherence
+task_kind: adherence
+uses_structured_data: false
+manual_version: 0.1.0-example
+source_document_sha: sha256:ed-return-visit-example
+status: draft
+review_unit: patient
+overview_prose: >-
+  EXAMPLE TASK. Emergency department return-visit prediction, in the form of
+  Liu et al. 2026 (arXiv 2602.09945): from the notes of one emergency
+  department visit, as they were at discharge, the agent answers one question,
+  yes or no: will the patient return to the emergency department and be
+  admitted to hospital within 9 days. The synthetic patient is a placeholder;
+  a site replaces it with its own visits.
+final_output: prediction
+phases:
+  - author
+  - try
+  - validate
+  - decide

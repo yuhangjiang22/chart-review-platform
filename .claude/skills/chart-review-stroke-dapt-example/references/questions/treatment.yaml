@@ -1,0 +1,39 @@
+# EXAMPLE. S3-S6: the two times, the 24-hour comparison, and the reason when therapy was late or not given.
+questions:
+  - question_id: S3
+    text: "When was the patient last known well? Give the date and time."
+    tier: 1
+    answer_schema:
+      type: string
+      description: "YYYY-MM-DDTHH:MM, or not_documented"
+    guideline_reference: "The 24-hour window starts at the time last known well."
+    retrieval_hints: "Triage note, emergency physician history, neurology consult. Use the time the notes call last known well (or last seen normal), not the arrival time. EXAMPLE tie-break when notes disagree: the neurology consult."
+
+  - question_id: S4
+    text: "When was dual antiplatelet therapy first given, and at what dose?"
+    tier: 1
+    answer_schema:
+      type: string
+      description: "'YYYY-MM-DDTHH:MM; <number> mg' (time the second agent was given; its loading dose), or not_given"
+    guideline_reference: "EXAMPLE: aspirin plus clopidogrel, both given."
+    retrieval_hints: "Medication administration record first, then nursing and physician notes. An order is not an administration. The time is when the second of the two agents was given."
+
+  - question_id: S5
+    text: "Was dual antiplatelet therapy given within 24 hours of the time last known well?"
+    tier: 2
+    answer_schema:
+      type: string
+      enum: ["yes", "no", "unclear"]
+    depends_on: [S3, S4]
+    guideline_reference: "The rule this task follows."
+    retrieval_hints: "Compute from your answers to S3 and S4. If either time is missing, answer unclear."
+
+  - question_id: S6
+    text: "If dual antiplatelet therapy was not given within 24 hours, is there a documented reason?"
+    tier: 2
+    answer_schema:
+      type: string
+      enum: ["yes", "no", "not_applicable"]
+    depends_on: [S5]
+    guideline_reference: "EXAMPLE: contraindication, patient refusal, transfer."
+    retrieval_hints: "not_applicable when it was given within 24 hours."

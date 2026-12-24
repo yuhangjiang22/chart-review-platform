@@ -1,0 +1,19 @@
+EMERGENCY PHYSICIAN NOTE
+Date: 2025-03-01
+
+History: 72-year-old woman with hypertension and hyperlipidaemia, brought in
+by her daughter with right arm weakness and mild dysarthria. Last known well
+08:00 today. No headache, no trauma, no seizure activity.
+
+Past medical history: hypertension, hyperlipidaemia. No atrial fibrillation.
+No prior stroke. No history of gastrointestinal or intracranial bleeding.
+Medications: lisinopril, atorvastatin. Not on any anticoagulant or
+antiplatelet agent.
+
+Examination: NIHSS 2 (right arm drift 1, dysarthria 1). ECG: sinus rhythm.
+
+Course: CT head without contrast completed at 09:30: no haemorrhage, no early
+ischaemic change. Neurology at bedside at 09:35.
+
+Assessment: minor ischaemic stroke, NIHSS 2. Deficits are mild and
+non-disabling, so thrombolysis was not given. Plan per neurology.

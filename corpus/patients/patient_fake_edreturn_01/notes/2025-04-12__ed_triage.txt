@@ -1,0 +1,9 @@
+EMERGENCY DEPARTMENT TRIAGE NOTE
+Date: 2025-04-12
+Arrival time: 14:20
+
+Chief complaint: shortness of breath and leg swelling for three days.
+The patient was seen in this emergency department nine days ago for the same
+complaint and was discharged with an increased diuretic dose.
+
+Vital signs: BP 148/82, HR 96, RR 22, SpO2 93% on room air, temperature 36.8.

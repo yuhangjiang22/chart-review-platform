@@ -1,0 +1,9 @@
+# EXAMPLE. One question per visit, as in the return-visit data of Liu et al. 2026 (arXiv 2602.09945).
+questions:
+  - question_id: RVA
+    text: "Will this patient return to the emergency department and be admitted to hospital within 9 days after the discharge of the index visit?"
+    tier: 1
+    answer_schema:
+      type: string
+      enum: ["yes", "no"]
+    retrieval_hints: "All notes of the index visit: history, examination, medical decision making, assessment and plan, discharge instructions."

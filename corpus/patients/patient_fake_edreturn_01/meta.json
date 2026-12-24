@@ -1,0 +1,16 @@
+{
+  "patient_id": "patient_fake_edreturn_01",
+  "category": "ed_return_visit_example",
+  "demographics": {
+    "age": 81,
+    "sex": "M",
+    "region": "Northeast"
+  },
+  "index_date": "2025-04-12",
+  "doc_types": [
+    "ed_triage",
+    "ed_physician",
+    "ed_discharge"
+  ],
+  "generated_by": "hand_synthetic_example"
+}

@@ -1,0 +1,17 @@
+{
+  "patient_id": "patient_fake_stroke_01",
+  "category": "stroke_dapt_example",
+  "demographics": {
+    "age": 72,
+    "sex": "F",
+    "region": "Northeast"
+  },
+  "index_date": "2025-03-01",
+  "doc_types": [
+    "ed_triage",
+    "ed_physician",
+    "neurology_consult",
+    "medication_administration"
+  ],
+  "generated_by": "hand_synthetic_example"
+}

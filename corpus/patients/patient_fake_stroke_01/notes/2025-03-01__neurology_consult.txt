@@ -1,0 +1,16 @@
+NEUROLOGY CONSULT
+Date: 2025-03-01
+Seen at 09:35.
+
+72-year-old woman, last known well 08:00, with mild right arm weakness and
+dysarthria. NIHSS 2. CT head negative for haemorrhage. ECG sinus rhythm; no
+history of atrial fibrillation. Mechanism is likely small-vessel disease; no
+evidence of a cardioembolic source.
+
+Impression: minor non-cardioembolic ischaemic stroke.
+
+Recommendations:
+1. Dual antiplatelet therapy for 21 days: aspirin 325 mg now, then 81 mg
+   daily; clopidogrel 300 mg loading dose now, then 75 mg daily.
+2. No contraindication to antiplatelet therapy identified.
+3. Admit to the stroke unit; MRI brain, vessel imaging, telemetry.

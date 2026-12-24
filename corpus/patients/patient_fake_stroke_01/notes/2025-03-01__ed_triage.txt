@@ -1,0 +1,12 @@
+EMERGENCY DEPARTMENT TRIAGE NOTE
+Date: 2025-03-01
+Arrival time: 09:10
+
+Chief complaint: right arm weakness and slurred speech.
+Per daughter, the patient was last known well at 08:00 this morning when
+they spoke at breakfast. Symptoms were noticed at about 08:30.
+Stroke code activated at 09:14.
+
+Vital signs: BP 162/88, HR 78 regular, SpO2 97% on room air.
+Home medications: lisinopril 10 mg daily, atorvastatin 20 mg daily.
+Allergies: none known.

@@ -35,7 +35,7 @@ KEY=$(grep '^PHI_VLLM_API_KEY=' .env | cut -d= -f2-)
 curl -s -m 10 -H "Authorization: Bearer $KEY" "$EP/models" | grep -q phi-model \
   || { echo "FATAL: $EP not answering"; exit 1; }
 
-module load nodejs/20.4.0
+module load nodejs/25.2.1
 echo "[pilot-lung] endpoint $EP sampling=${PHI_VLLM_SAMPLING:-default}"
 echo "[pilot-lung] patients: $*"
 node_modules/.bin/tsx scripts/lung-realtest/run.ts "$@"
